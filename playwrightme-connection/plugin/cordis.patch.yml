@@ -1,0 +1,4 @@
+# Mount this plugin as a Loader row so its host half runs and its client half is served.
+- insert:
+    - id: playwrightme-connection
+      name: '@local/playwrightme-connection'

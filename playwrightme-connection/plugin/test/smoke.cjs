@@ -1,0 +1,194 @@
+'use strict';
+// Synthetic checks for both halves of the plugin. No DSH process involved.
+const assert = require('node:assert');
+const fs = require('node:fs');
+const { mkdtempSync, writeFileSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+
+const host = require('../lib/index.js');
+const failures = [];
+async function check(name, fn) {
+  try { await fn(); console.log('ok   ' + name); }
+  catch (error) { failures.push(name + ': ' + error.message); console.log('FAIL ' + name + ' :: ' + error.message); }
+}
+function withRuntime(file, fn) {
+  const saved = process.env.PLAYWRIGHTME_RUNTIME;
+  process.env.PLAYWRIGHTME_RUNTIME = file;
+  return Promise.resolve().then(fn).finally(() => {
+    if (saved === undefined) delete process.env.PLAYWRIGHTME_RUNTIME;
+    else process.env.PLAYWRIGHTME_RUNTIME = saved;
+  });
+}
+function makeHostContext(resolve) {
+  const calls = [];
+  const listeners = {};
+  const effects = [];
+  let disposedCount = 0;
+  const ctx = {
+    mcpManager: {
+      register: (name, config) => {
+        calls.push({ name, config });
+        return () => { disposedCount += 1; };
+      },
+    },
+    credentials: { resolve },
+    effect: (fn) => {
+      const disposer = fn();
+      if (typeof disposer === 'function') effects.push(disposer);
+    },
+    on: (event, listener) => {
+      listeners[event] = listener;
+      return () => {};
+    },
+    logger: { warn: (...args) => { throw new Error('unexpected warning: ' + args.join(' ')); } },
+  };
+  return { calls, listeners, effects, ctx, disposed: () => disposedCount };
+}
+function loadClient() {
+  let registration;
+  const react = {
+    createElement: (type, props, children) => ({ type, props, children }),
+    useState: (initial) => [initial, () => {}],
+    useEffect: () => {},
+  };
+  const window = { __ModuleLoader__: { load: ({ id, factory }) => {
+    assert.equal(id, '@local/playwrightme-connection');
+    window.__loaded = factory((name) => {
+      assert.equal(name, 'react');
+      return react;
+    });
+  } } };
+  const source = fs.readFileSync(join(__dirname, '../lib/client.js'), 'utf8');
+  new Function('window', 'require', source)(window, () => react);
+  const mod = window.__loaded;
+  const calls = [];
+  const views = {
+    PLAYWRIGHTME_USE_CHROME: { configured: true, writable: true },
+    PLAYWRIGHT_MCP_EXTENSION_TOKEN: { configured: false, writable: true },
+    PLAYWRIGHT_MCP_EXTENSION_TOKEN_CHROME: { configured: true, writable: true },
+  };
+  const ctx = {
+    slots: {
+      inject: (name, register) => { assert.equal(name, 'settings.section'); register(); },
+      register: (definition, component) => { registration = { definition, component }; },
+    },
+    remote: {
+      credentials: {
+        describe: async (refs) => ({ ok: true, value: Object.fromEntries(refs.map((ref) => [ref, views[ref] || { configured: false, writable: true }])) }),
+        set: async (ref, value) => { calls.push(['set', ref, value]); return { ok: true }; },
+        unset: async (ref) => { calls.push(['unset', ref]); return { ok: true }; },
+      },
+    },
+  };
+  mod.apply(ctx);
+  return { mod, registration, calls };
+}
+
+(async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pwme-plugin-'));
+  try {
+    const nodeExe = join(dir, 'node.exe');
+    const cli = join(dir, 'cli.js');
+    const runtimeFile = join(dir, 'playwrightme.json');
+    writeFileSync(nodeExe, '');
+    writeFileSync(cli, '');
+    writeFileSync(runtimeFile, JSON.stringify({ node: nodeExe, cli }));
+
+    await check('host: defaults to Edge when no browser marker exists', async () => {
+      const h = makeHostContext(async () => undefined);
+      await withRuntime(runtimeFile, () => host.apply(h.ctx));
+      assert.equal(h.calls.length, 1);
+      assert.equal(h.calls[0].name, 'playwright_me');
+      assert.equal(h.calls[0].config.transport, 'stdio');
+      assert.equal(h.calls[0].config.command, nodeExe);
+      assert.deepEqual(h.calls[0].config.args, [cli, '--extension', '--browser', 'msedge']);
+      assert.equal(h.calls[0].config.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN, '$' + '{credential:PLAYWRIGHT_MCP_EXTENSION_TOKEN}');
+      assert.equal(typeof h.listeners['credentials/reference-updated'], 'function');
+    });
+
+    await check('host: Chrome marker selects Chrome and its own token reference', async () => {
+      const h = makeHostContext(async (ref) => ref === host.USE_CHROME_REF ? { value: '1' } : undefined);
+      await withRuntime(runtimeFile, () => host.apply(h.ctx));
+      assert.equal(h.calls.length, 1);
+      assert.deepEqual(h.calls[0].config.args, [cli, '--extension', '--browser', 'chrome']);
+      assert.equal(h.calls[0].config.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN, '$' + '{credential:PLAYWRIGHT_MCP_EXTENSION_TOKEN_CHROME}');
+      assert.equal(Object.keys(h.calls[0].config.env).length, 1);
+    });
+
+    await check('host: browser marker change remounts the server without restart', async () => {
+      let useChrome = false;
+      const h = makeHostContext(async (ref) => useChrome && ref === host.USE_CHROME_REF ? { value: '1' } : undefined);
+      await withRuntime(runtimeFile, () => host.apply(h.ctx));
+      assert.deepEqual(h.calls[0].config.args, [cli, '--extension', '--browser', 'msedge']);
+      useChrome = true;
+      h.listeners['credentials/reference-updated'](host.USE_CHROME_REF);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      assert.equal(h.calls.length, 2, 'a marker change registers a second server');
+      assert.deepEqual(h.calls[1].config.args, [cli, '--extension', '--browser', 'chrome']);
+      assert.equal(h.disposed(), 1, 'the previous registration is disposed first');
+      h.listeners['credentials/reference-updated'](host.USE_CHROME_REF);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      assert.equal(h.calls.length, 2, 'a repeated marker notification keeps the live registration');
+    });
+
+    await check('host: stays quiet without a runtime', async () => {
+      const warnings = [];
+      const ctx = {
+        mcpManager: { register: () => { throw new Error('should not register'); } },
+        credentials: { resolve: async () => undefined },
+        effect: () => {},
+        on: () => () => {},
+        logger: { warn: (m) => warnings.push(m) },
+      };
+      await withRuntime(join(dir, 'missing.json'), () => host.apply(ctx));
+      assert.equal(warnings.length, 1);
+    });
+
+    await check('client: exposes the Edge/Chrome card and per-browser credentials', async () => {
+      const { mod, registration, calls } = loadClient();
+      assert.equal(typeof mod.apply, 'function');
+      assert.deepEqual(mod.inject, ['slots', 'locale', 'remote', 'remote.credentials']);
+      assert.equal(registration.definition.id, 'playwrightme');
+      assert.equal(registration.definition.label(), '浏览器连接');
+      const injected = registration.definition.inject();
+
+      const status = await injected.readStatus();
+      assert.equal(status.ok, true);
+      assert.equal(status.browser, 'chrome');
+      assert.equal(status.chrome, true);
+      assert.equal(status.edge, false);
+
+      assert.deepEqual(await injected.save('tok', 'chrome'), { ok: true });
+      assert.deepEqual(calls.pop(), ['set', 'PLAYWRIGHT_MCP_EXTENSION_TOKEN_CHROME', 'tok']);
+      assert.deepEqual(await injected.clear('msedge'), { ok: true });
+      assert.deepEqual(calls.pop(), ['unset', 'PLAYWRIGHT_MCP_EXTENSION_TOKEN']);
+      assert.deepEqual(await injected.selectBrowser('chrome'), { ok: true });
+      assert.deepEqual(calls.pop(), ['set', 'PLAYWRIGHTME_USE_CHROME', '1']);
+      assert.deepEqual(await injected.selectBrowser('msedge'), { ok: true });
+      assert.deepEqual(calls.pop(), ['unset', 'PLAYWRIGHTME_USE_CHROME']);
+
+      const tree = registration.component({ t: (k) => k, view: 'full', ...injected });
+      assert.ok(tree && tree.type === 'div');
+      function find(node, type) {
+        if (!node || typeof node !== 'object') return undefined;
+        if (node.type === type) return node;
+        for (const child of Array.isArray(node.children) ? node.children : []) {
+          const hit = find(child, type);
+          if (hit !== undefined) return hit;
+        }
+        return undefined;
+      }
+      const select = find(tree, 'select');
+      assert.ok(select, 'browser select is rendered');
+      assert.equal(select.props.value, 'msedge');
+      const options = select.children.map((option) => option.props.value);
+      assert.deepEqual(options, ['msedge', 'chrome']);
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  if (failures.length) { console.log('SMOKE FAIL'); process.exit(1); }
+  console.log('SMOKE PASS (5 checks)');
+})();

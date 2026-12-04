@@ -1,0 +1,9 @@
+{
+  "intranet-edge": {
+    "transport": "stdio",
+    "command": "C:/Approved Kits/Intranet Browser/node/node.exe",
+    "args": [
+      "C:/Approved Kits/Intranet Browser/start.mjs"
+    ]
+  }
+}

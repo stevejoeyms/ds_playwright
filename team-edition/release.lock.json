@@ -1,0 +1,30 @@
+{
+  "version": "1.0.0-rc.1",
+  "target_dsh": "0.2.2-rc.5",
+  "status": "pending-target-validation",
+  "components": [
+    {
+      "id": "desktop",
+      "path": "team-edition/.inputs/deepseek-harness-0.2.2-rc.5-win-x64.exe",
+      "sha256": "6482e4cab56c389c9dfa643a8e1dbc8c051d8e73944c6fca4a649234de4a5a2d",
+      "source": "https://download.deepseek.com/dsh-desk/bin/win-x64/stable/deepseek-harness-0.2.2-rc.5-win-x64.exe",
+      "vendor_sha512": "fuoQRNZstCSpgmXpmrUrEtx4+dQ0VJg0zkBtMBFqP8E772upeG6Wx3aR+3D2mD57QGCqa+S7u8h5l1x1l6SxIg==",
+      "signer_thumbprint": "84032578657219876E273E0D1BD303CFE1B82E6F"
+    },
+    {
+      "id": "browser",
+      "path": "intranet-browser/dist/intranet-browser-win-x64-v1.0.0.zip",
+      "sha256": "58d2a872086e69e928afcb4266611ecf52c410242b7261f74bee3eff2e207ed3",
+      "version": "1.0.0",
+      "provenance": "intranet-browser/sources.json"
+    },
+    {
+      "id": "plugin",
+      "path": "playwrightme-connection/plugin/local-playwrightme-connection-0.1.5.tgz",
+      "sha256": "878b4884973f75cfa4a59acfaee70d9dff24eb1ad718f218ace5b00f2f6ab14a",
+      "version": "0.1.5",
+      "package": "@local/playwrightme-connection",
+      "provenance": "locally built from reviewed workspace source"
+    }
+  ]
+}

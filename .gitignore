@@ -1,0 +1,12 @@
+dist/
+.inputs/
+node_modules/
+__pycache__/
+*.exe
+*.zip
+*.tgz
+*.crx
+.env*
+.credentials*
+playwrightme.json
+runtime.json

@@ -1,0 +1,14 @@
+{
+  "playwright": {
+    "version": "0.0.85",
+    "url": "https://github.com/stevejoeyms/ds_tmp/releases/download/offline-mcp-win-x64-9/playwright-mcp-offline-win-x64.zip",
+    "sha256": "a7f2b209e15c01825ab07346c0cfbe05cfbe11ffad52a33919c3753768726afc",
+    "metadata": "https://api.github.com/repos/stevejoeyms/ds_tmp/releases/tags/offline-mcp-win-x64-9"
+  },
+  "node": {
+    "version": "24.23.0",
+    "url": "https://nodejs.org/dist/v24.23.0/node-v24.23.0-win-x64.zip",
+    "sha256": "7f8cb5585b380e593928948c25f94dedea987f5f5a8d51fbbf3b2a1511cc8772",
+    "metadata": "https://nodejs.org/dist/v24.23.0/SHASUMS256.txt"
+  }
+}

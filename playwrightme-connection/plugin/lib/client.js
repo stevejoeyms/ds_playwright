@@ -1,0 +1,126 @@
+window.__ModuleLoader__.load({id:'@local/playwrightme-connection',factory:require=>{var module={exports:{}};var exports=module.exports;
+const react=require("react");
+const h=react.createElement;
+const EDGE_REF="PLAYWRIGHT_MCP_EXTENSION_TOKEN";
+const CHROME_REF="PLAYWRIGHT_MCP_EXTENSION_TOKEN_CHROME";
+const USE_CHROME_REF="PLAYWRIGHTME_USE_CHROME";
+const BROWSERS={msedge:{label:"Microsoft Edge",ref:EDGE_REF},chrome:{label:"Google Chrome",ref:CHROME_REF}};
+const STYLE={card:{display:"flex",flexDirection:"column",gap:"12px",maxWidth:"560px"},field:{display:"flex",flexDirection:"column",gap:"6px"},label:{fontSize:"12px",fontWeight:500},select:{padding:"6px 8px",maxWidth:"260px"},row:{display:"flex",gap:"8px",alignItems:"center"},input:{flex:"1",padding:"6px 8px"},hint:{opacity:0.72,fontSize:"12px",lineHeight:1.5},bad:{color:"#b42318"},ok:{color:"#067647"}};
+
+function normalizeToken(text){
+  var out=String(text||"").trim();
+  if(out.indexOf("PLAYWRIGHT_MCP_EXTENSION_TOKEN")===0){var eq=out.indexOf("=");if(eq>0)out=out.slice(eq+1).trim();}
+  if(out.length>1){var first=out.charAt(0),last=out.charAt(out.length-1);if((first==='"'&&last==='"')||(first==="'"&&last==="'"))out=out.slice(1,-1).trim();}
+  return out;
+}
+
+function browserOf(value){return value==="chrome"?BROWSERS.chrome:BROWSERS.msedge;}
+
+function Card(props){
+  const status=react.useState({loading:true,browser:"msedge",configured:false,writable:true,edge:false,chrome:false,canSwitch:true,error:""});
+  const state=status[0],setState=status[1];
+  const draft=react.useState("");
+  const value=draft[0],setValue=draft[1];
+  const busy=react.useState(false);
+  const working=busy[0],setWorking=busy[1];
+  const note=react.useState("");
+  const message=note[0],setMessage=note[1];
+
+  const refresh=async function(){
+    const result=await props.readStatus();
+    if(!result.ok){
+      setState({loading:false,browser:"msedge",configured:false,writable:false,edge:false,chrome:false,canSwitch:false,error:"读取凭据失败"});
+      return;
+    }
+    setState({loading:false,browser:result.browser,configured:!!result.configured,
+      writable:result.writable!==false,edge:!!result.edge,chrome:!!result.chrome,
+      canSwitch:result.canSwitch!==false,error:""});
+  };
+  react.useEffect(function(){refresh();},[]);
+  if(props.view==="summary")return "为已登录的 Edge 或 Chrome 保存 Playwright 扩展 Token，让 Harness 接管当前浏览器标签页。";
+
+  const onSave=async function(){
+    if(!value||working)return;
+    setWorking(true);setMessage("");
+    const result=await props.save(normalizeToken(value),state.browser);
+    setWorking(false);
+    if(result.ok){setValue("");setMessage("已保存 "+browserOf(state.browser).label+" Token，正在重连。");await refresh();}
+    else setMessage(result.error||"保存失败");
+  };
+  const onClear=async function(){
+    if(working||!state.configured)return;
+    setWorking(true);setMessage("");
+    const result=await props.clear(state.browser);
+    setWorking(false);
+    if(result.ok){setMessage("已清除 "+browserOf(state.browser).label+" Token，连接将断开。");await refresh();}
+    else setMessage(result.error||"清除失败");
+  };
+  const onBrowser=async function(event){
+    var next=event&&event.target&&event.target.value==="chrome"?"chrome":"msedge";
+    if(next===state.browser||working)return;
+    setWorking(true);setMessage("");
+    const result=await props.selectBrowser(next);
+    setWorking(false);
+    if(result.ok){setMessage("已切换到 "+browserOf(next).label+"，正在重连。");await refresh();}
+    else setMessage(result.error||"切换失败");
+  };
+
+  const browser=browserOf(state.browser);
+  const statusText=state.loading?"正在读取状态…":(state.error?state.error:(state.configured?"已保存 Token":"尚未保存 Token"));
+  return h("div",{style:STYLE.card},[
+    h("p",{key:"intro",style:STYLE.hint},"选择要接管的浏览器，再粘贴该浏览器扩展页里的 Token。Edge 与 Chrome 的 Token 分开保存，切换不会清除另一个。"),
+    h("label",{key:"browser",style:STYLE.field},[
+      h("span",{key:"name",style:STYLE.label},"浏览器"),
+      h("select",{key:"select",style:STYLE.select,value:state.browser,disabled:working||state.loading||!state.canSwitch,onChange:onBrowser},[
+        h("option",{key:"edge",value:"msedge"},"Microsoft Edge"),
+        h("option",{key:"chrome",value:"chrome"},"Google Chrome"),
+      ]),
+    ]),
+    h("p",{key:"tokens",style:STYLE.hint},"Token 状态：Edge "+(state.edge?"已保存":"未保存")+"；Chrome "+(state.chrome?"已保存":"未保存")),
+    h("p",{key:"status",style:state.configured?STYLE.ok:STYLE.hint},"当前 "+browser.label+"："+statusText),
+    h("div",{key:"row",style:STYLE.row},[
+      h("input",{key:"input",type:"password",style:STYLE.input,value:value,placeholder:"粘贴 "+browser.label+" 扩展 Token",autoComplete:"off",spellCheck:false,disabled:working||!state.writable,onChange:function(e){setValue(e.target.value);},onKeyDown:function(e){if(e.key==="Enter")onSave();}}),
+      h("button",{key:"save",type:"button",disabled:working||!value||!state.writable,onClick:onSave},"保存 / 替换"),
+      h("button",{key:"clear",type:"button",disabled:working||!state.configured,onClick:onClear},"清除当前 Token"),
+    ]),
+    message?h("p",{key:"msg",style:STYLE.hint},message):null,
+    h("p",{key:"switch",style:STYLE.hint},"保存 Token 或切换浏览器后会自动重连，不需要重启 Harness；首次安装或升级插件后需重启一次。同一时间只登记一个浏览器连接，不会自动探测或同时接管两个浏览器。"),
+    h("p",{key:"warn",style:STYLE.hint},"Token 保存在本机 DSH 凭据存储，不进插件配置；连接时上游会把 Token 放进所选浏览器的启动参数，本机管理员或 EDR 可见，因此只在受管设备上使用。"),
+  ]);
+}
+
+const inject=["slots","locale","remote","remote.credentials"];
+function apply(ctx){
+  const api={
+    readStatus:async function(){
+      const response=await ctx.remote.credentials.describe([USE_CHROME_REF,EDGE_REF,CHROME_REF]);
+      if(!response||!response.ok)return {ok:false};
+      const views=response.value||{};
+      const marker=views[USE_CHROME_REF]||{};
+      const browser=marker.configured?"chrome":"msedge";
+      const current=views[browserOf(browser).ref]||{};
+      return {ok:true,browser:browser,configured:!!current.configured,writable:current.writable!==false,
+        edge:!!(views[EDGE_REF]&&views[EDGE_REF].configured),chrome:!!(views[CHROME_REF]&&views[CHROME_REF].configured),
+        canSwitch:marker.writable!==false};
+    },
+    save:async function(text,browser){
+      if(!text)return {ok:false,error:"Token 为空"};
+      const response=await ctx.remote.credentials.set(browserOf(browser).ref,text);
+      return response&&response.ok?{ok:true}:{ok:false,error:"保存失败，请重试或联系管理员"};
+    },
+    clear:async function(browser){
+      const response=await ctx.remote.credentials.unset(browserOf(browser).ref);
+      return response&&response.ok?{ok:true}:{ok:false,error:"清除失败，请重试或联系管理员"};
+    },
+    selectBrowser:async function(browser){
+      const next=browser==="chrome"?"chrome":"msedge";
+      const response=next==="chrome"
+        ?await ctx.remote.credentials.set(USE_CHROME_REF,"1")
+        :await ctx.remote.credentials.unset(USE_CHROME_REF);
+      return response&&response.ok?{ok:true}:{ok:false,error:"切换失败，请重试或联系管理员"};
+    },
+  };
+  ctx.slots.inject("settings.section",()=>ctx.slots.register({name:"settings.section",id:"playwrightme",order:60,label:()=>"浏览器连接",inject:()=>api},Card));
+  try{globalThis.__playwrightmeConnection={registered:true,version:"0.1.5"};}catch(e){}
+}
+exports.apply=apply;exports.inject=inject;return module.exports}});
