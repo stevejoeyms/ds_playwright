@@ -41,6 +41,15 @@ try {
     }
     $desktop = $parts.desktop; $browser = $parts.browser; $plugin = $parts.plugin
     if ($parts.Count -ne 4 -or !$desktop -or !$browser -or !$plugin -or !$parts.skill) { throw 'Unexpected component set.' }
+    $skillRefs = @()
+    if ($parts.skill.PSObject.Properties['references'] -and $parts.skill.references) {
+        foreach ($ref in $parts.skill.references) {
+            if ($ref.file -notmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]+$' -or $ref.target -notmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]+$') { throw 'Invalid skill reference record.' }
+            $refSrc = Join-Path $PSScriptRoot ('components/' + $ref.file)
+            Assert-Hash $refSrc $ref.sha256
+            $skillRefs += @{ Src = $refSrc; Target = $ref.target }
+        }
+    }
     $installer = Join-Path $PSScriptRoot ('components/' + $desktop.file)
     $signature = Get-AuthenticodeSignature -LiteralPath $installer
     if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $desktop.signer_thumbprint) { throw 'Official installer signature could not be verified. Ask IT; do not bypass policy.' }
@@ -149,6 +158,13 @@ try {
     } else { Write-Host '已保留你原有的 Playwright 运行时配置。' }
     New-Item -Force -ItemType Directory $skillDir | Out-Null
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot ('components/' + $parts.skill.file)) -Destination $skillPath -Force
+    if ($skillRefs.Count -gt 0) {
+        $refsDir = Join-Path $skillDir 'references'
+        New-Item -Force -ItemType Directory $refsDir | Out-Null
+        foreach ($ref in $skillRefs) {
+            Copy-Item -LiteralPath $ref.Src -Destination (Join-Path $refsDir $ref.Target) -Force
+        }
+    }
     [IO.File]::WriteAllText($skillStamp, $parts.skill.sha256)
     Write-Host '部署完毕。打开 DSH → 设置 → 浏览器连接。' -ForegroundColor Green
     if (!$selected) { Write-Host '插件当前未启用；保留了原状态，请在 DSH「插件」中启用。' -ForegroundColor Yellow }

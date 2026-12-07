@@ -10,9 +10,36 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 
+SAFE_NAME_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]+')
+
 def digest(path, algo='sha256'):
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, algo).digest()
+
+def collect_skill_assets(here: Path):
+    skill = here / 'SKILL.md'
+    if b'\x00' in skill.read_bytes():
+        raise ValueError('Bad text encoding: SKILL.md')
+    skill_hash = digest(skill).hex()
+    pack_items = [(skill, 'team-browser-workflow.md', skill_hash)]
+    refs_meta = []
+    refs_dir = here / 'references'
+    if refs_dir.is_dir():
+        for ref in sorted(refs_dir.glob('*.md')):
+            if not SAFE_NAME_RE.fullmatch(ref.name):
+                raise ValueError(f'Invalid reference filename: {ref.name}')
+            if b'\x00' in ref.read_bytes():
+                raise ValueError(f'Bad text encoding: {ref.name}')
+            ref_hash = digest(ref).hex()
+            arc_file = f'team-browser-workflow-ref-{ref.name}'
+            if not SAFE_NAME_RE.fullmatch(arc_file):
+                raise ValueError(f'Invalid archive filename: {arc_file}')
+            pack_items.append((ref, arc_file, ref_hash))
+            refs_meta.append({'file': arc_file, 'target': ref.name, 'sha256': ref_hash})
+    meta = {'id': 'skill', 'version': '1.1.0', 'file': 'team-browser-workflow.md', 'sha256': skill_hash}
+    if refs_meta:
+        meta['references'] = refs_meta
+    return pack_items, meta
 
 def main():
     lock = json.loads((HERE / 'release.lock.json').read_text(encoding='utf-8'))
@@ -38,13 +65,13 @@ def main():
                 required = {'node/node.exe', 'start.mjs', 'vendor/node_modules/@playwright/mcp/cli.js'}
                 if not required.issubset(z.namelist()) or z.testzip():
                     raise ValueError('Browser archive invalid')
-        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]+', src.name):
+        if not SAFE_NAME_RE.fullmatch(src.name):
             raise ValueError('Invalid filename')
         metadata = {k: v for k, v in row.items() if k != 'path'}
         rows.append((src, dict(metadata, file=src.name)))
-    skill = HERE / 'SKILL.md'
-    rows.append((skill, dict(id='skill', version='1.0.0', file='team-browser-workflow.md', sha256=digest(skill).hex())))
-    release = dict(lock, components=[meta for _, meta in rows])
+    skill_items, skill_meta = collect_skill_assets(HERE)
+    release = dict(lock, components=[meta for _, meta in rows] + [skill_meta])
+    pack_entries = [(file, meta['file'], meta['sha256']) for file, meta in rows] + skill_items
     outdir = HERE / 'dist'
     outdir.mkdir(exist_ok=True)
     dest = outdir / f"dsh-team-win-x64-v{lock['version']}.zip"
@@ -58,13 +85,13 @@ def main():
                 raise ValueError(f'Bad text encoding: {name}')
             z.writestr(zipfile.ZipInfo(name), data)
         z.writestr(zipfile.ZipInfo('release.json'), json.dumps(release, indent=2) + '\n')
-        for file, meta in rows:
+        for file, arc_name, expected_sha in pack_entries:
             h = hashlib.sha256()
-            with file.open('rb') as source, z.open(zipfile.ZipInfo('components/' + meta['file']), 'w') as target:
+            with file.open('rb') as source, z.open(zipfile.ZipInfo('components/' + arc_name), 'w') as target:
                 for chunk in iter(lambda: source.read(1024 * 1024), b''):
                     h.update(chunk)
                     target.write(chunk)
-            if h.hexdigest() != meta['sha256']:
+            if h.hexdigest() != expected_sha:
                 raise ValueError(f'Input changed while packaging: {file}')
     with zipfile.ZipFile(dest) as z:
         if z.testzip():
