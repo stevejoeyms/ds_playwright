@@ -45,11 +45,22 @@ function makeHostContext(resolve) {
   };
   return { calls, listeners, effects, ctx, disposed: () => disposedCount };
 }
-function loadClient() {
+function loadClient(options = {}) {
   let registration;
+  const workingHistory = [];
+  const messageHistory = [];
+  let stateIndex = 0;
+  const initialStates = options.initialStates || [];
   const react = {
     createElement: (type, props, children) => ({ type, props, children }),
-    useState: (initial) => [initial, () => {}],
+    useState: (initial) => {
+      const idx = stateIndex++;
+      const current = idx in initialStates ? initialStates[idx] : initial;
+      return [current, (next) => {
+        if (idx === 2) workingHistory.push(next);
+        if (idx === 3) messageHistory.push(next);
+      }];
+    },
     useEffect: () => {},
   };
   const window = { __ModuleLoader__: { load: ({ id, factory }) => {
@@ -68,21 +79,22 @@ function loadClient() {
     PLAYWRIGHT_MCP_EXTENSION_TOKEN: { configured: false, writable: true },
     PLAYWRIGHT_MCP_EXTENSION_TOKEN_CHROME: { configured: true, writable: true },
   };
+  const defaultCreds = {
+    describe: async (refs) => ({ ok: true, value: Object.fromEntries(refs.map((ref) => [ref, views[ref] || { configured: false, writable: true }])) }),
+    set: async (ref, value) => { calls.push(['set', ref, value]); return { ok: true }; },
+    unset: async (ref) => { calls.push(['unset', ref]); return { ok: true }; },
+  };
   const ctx = {
     slots: {
       inject: (name, register) => { assert.equal(name, 'settings.section'); register(); },
       register: (definition, component) => { registration = { definition, component }; },
     },
     remote: {
-      credentials: {
-        describe: async (refs) => ({ ok: true, value: Object.fromEntries(refs.map((ref) => [ref, views[ref] || { configured: false, writable: true }])) }),
-        set: async (ref, value) => { calls.push(['set', ref, value]); return { ok: true }; },
-        unset: async (ref) => { calls.push(['unset', ref]); return { ok: true }; },
-      },
+      credentials: Object.assign({}, defaultCreds, options.credentials || {}),
     },
   };
   mod.apply(ctx);
-  return { mod, registration, calls };
+  return { mod, registration, calls, workingHistory, messageHistory };
 }
 
 (async () => {
@@ -185,10 +197,115 @@ function loadClient() {
       const options = select.children.map((option) => option.props.value);
       assert.deepEqual(options, ['msedge', 'chrome']);
     });
+
+    await check('host: AC-01 active Edge token update remounts server', async () => {
+      const h = makeHostContext(async () => undefined);
+      await withRuntime(runtimeFile, () => host.apply(h.ctx));
+      assert.equal(h.calls.length, 1);
+      h.listeners['credentials/reference-updated'](host.EDGE_TOKEN_REF);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      assert.equal(h.calls.length, 2, 'active Edge token update remounts');
+      assert.equal(h.disposed(), 1, 'prior registration disposed first');
+      assert.deepEqual(h.calls[1].config.args, [cli, '--extension', '--browser', 'msedge']);
+    });
+
+    await check('host: AC-02 inactive Chrome token update causes zero side effects', async () => {
+      const h = makeHostContext(async () => undefined);
+      await withRuntime(runtimeFile, () => host.apply(h.ctx));
+      assert.equal(h.calls.length, 1);
+      h.listeners['credentials/reference-updated'](host.CHROME_TOKEN_REF);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      assert.equal(h.calls.length, 1, 'inactive browser token update must not remount');
+      assert.equal(h.disposed(), 0);
+    });
+
+    await check('host: AC-03 active Chrome token update remounts Chrome server', async () => {
+      const h = makeHostContext(async (ref) => ref === host.USE_CHROME_REF ? { value: '1' } : undefined);
+      await withRuntime(runtimeFile, () => host.apply(h.ctx));
+      assert.equal(h.calls.length, 1);
+      h.listeners['credentials/reference-updated'](host.CHROME_TOKEN_REF);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      assert.equal(h.calls.length, 2);
+      assert.equal(h.disposed(), 1);
+      assert.deepEqual(h.calls[1].config.args, [cli, '--extension', '--browser', 'chrome']);
+    });
+
+    await check('host: concurrent marker and token events serialize cleanly', async () => {
+      let useChrome = false;
+      const h = makeHostContext(async (ref) => useChrome && ref === host.USE_CHROME_REF ? { value: '1' } : undefined);
+      await withRuntime(runtimeFile, () => host.apply(h.ctx));
+      useChrome = true;
+      h.listeners['credentials/reference-updated'](host.USE_CHROME_REF);
+      h.listeners['credentials/reference-updated'](host.CHROME_TOKEN_REF);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      assert.equal(h.calls.length, 3);
+      assert.equal(h.disposed(), 2);
+      assert.deepEqual(h.calls[2].config.args, [cli, '--extension', '--browser', 'chrome']);
+    });
+
+    await check('client: AC-04/05 shell-prefixed token normalization and empty rejection', async () => {
+      function findBtn(node, text) {
+        if (!node || typeof node !== 'object') return undefined;
+        if (node.type === 'button' && node.children === text) return node;
+        for (const child of Array.isArray(node.children) ? node.children : []) {
+          const hit = findBtn(child, text);
+          if (hit) return hit;
+        }
+        return undefined;
+      }
+      for (const raw of [
+        'export PLAYWRIGHT_MCP_EXTENSION_TOKEN="tok-123"',
+        "$env:PLAYWRIGHT_MCP_EXTENSION_TOKEN='tok-123'",
+        'set PLAYWRIGHT_MCP_EXTENSION_TOKEN=tok-123',
+      ]) {
+        const { registration, calls } = loadClient({
+          initialStates: [{ loading: false, browser: 'msedge', configured: false, writable: true, edge: false, chrome: false, canSwitch: true, error: '' }, raw, false, ''],
+        });
+        const injected = registration.definition.inject();
+        const tree = registration.component({ t: (k) => k, view: 'full', ...injected });
+        const saveBtn = findBtn(tree, '保存 / 替换');
+        await saveBtn.props.onClick();
+        assert.deepEqual(calls.pop(), ['set', 'PLAYWRIGHT_MCP_EXTENSION_TOKEN', 'tok-123']);
+      }
+      for (const emptyRaw of ['PLAYWRIGHT_MCP_EXTENSION_TOKEN=', '   ', 'export PLAYWRIGHT_MCP_EXTENSION_TOKEN=""']) {
+        const { registration, calls } = loadClient({
+          initialStates: [{ loading: false, browser: 'msedge', configured: false, writable: true, edge: false, chrome: false, canSwitch: true, error: '' }, emptyRaw, false, ''],
+        });
+        const injected = registration.definition.inject();
+        const tree = registration.component({ t: (k) => k, view: 'full', ...injected });
+        const saveBtn = findBtn(tree, '保存 / 替换');
+        await saveBtn.props.onClick();
+        assert.equal(calls.length, 0, 'empty normalized token must not call credentials.set');
+      }
+    });
+
+    await check('client: AC-06 IPC rejection releases working lock', async () => {
+      function findBtn(node, text) {
+        if (!node || typeof node !== 'object') return undefined;
+        if (node.type === 'button' && node.children === text) return node;
+        for (const child of Array.isArray(node.children) ? node.children : []) {
+          const hit = findBtn(child, text);
+          if (hit) return hit;
+        }
+        return undefined;
+      }
+      const { registration, workingHistory, messageHistory } = loadClient({
+        initialStates: [{ loading: false, browser: 'msedge', configured: false, writable: true, edge: false, chrome: false, canSwitch: true, error: '' }, 'tok-xyz', false, ''],
+        credentials: {
+          set: async () => { throw new Error('IPC disconnected'); },
+        },
+      });
+      const injected = registration.definition.inject();
+      const tree = registration.component({ t: (k) => k, view: 'full', ...injected });
+      const saveBtn = findBtn(tree, '保存 / 替换');
+      await saveBtn.props.onClick();
+      assert.deepEqual(workingHistory, [true, false], 'working lock must be released on rejection');
+      assert.ok(messageHistory.some((m) => m && m.includes('失败')), 'failure message shown');
+    });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 
   if (failures.length) { console.log('SMOKE FAIL'); process.exit(1); }
-  console.log('SMOKE PASS (5 checks)');
+  console.log('SMOKE PASS (11 checks)');
 })();

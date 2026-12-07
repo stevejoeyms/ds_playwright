@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([switch]$VerifyOnly)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -9,7 +9,7 @@ function Assert-Hash($Path, $Expected) {
         throw "Checksum mismatch: $Path"
     }
 }
-function Get-Desktop {
+function Get-Desktop($ExpectedThumbprint) {
     $record = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\1bf39983-50d0-5fe0-9ef4-cece76f67c5e' -ErrorAction SilentlyContinue
     if (-not $record) { return }
     if ($record.Publisher -ne 'Hangzhou DeepSeek Artificial Intelligence Co., Ltd.') { throw 'Unexpected Desktop publisher.' }
@@ -17,7 +17,7 @@ function Get-Desktop {
     $cli = Join-Path $record.InstallLocation 'resources/runtime/cli/bin/dsh.cmd'
     if (!(Test-Path -LiteralPath $exe -PathType Leaf) -or !(Test-Path -LiteralPath $cli -PathType Leaf)) { throw 'Desktop installation incomplete. Ask IT to repair it.' }
     $sig = Get-AuthenticodeSignature -LiteralPath $exe
-    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne $desktop.signer_thumbprint) { throw 'Installed Desktop signature could not be verified.' }
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne $ExpectedThumbprint) { throw 'Installed Desktop signature could not be verified.' }
     return @{Exe=$exe; Cli=$cli; Version=(Get-Item -LiteralPath $exe).VersionInfo.FileVersion}
 }
 function Assert-DesktopClosed($App) {
@@ -47,24 +47,24 @@ try {
     if ((Get-Item -LiteralPath $installer).VersionInfo.ProductVersion -ne $m.target_dsh) { throw 'Installer version mismatch.' }
     Write-Host '制品哈希与官方安装器签名验证通过。'
     if ($VerifyOnly) { return }
-    $app = Get-Desktop
+    $app = Get-Desktop $desktop.signer_thumbprint
     if (!$app) {
         Write-Host '请按官方安装窗口提示完成安装。'
         $proc = Start-Process -FilePath $installer -PassThru
         $proc.WaitForExit()
         if ($proc.ExitCode -ne 0) { throw "Official installer returned $($proc.ExitCode)." }
-        $app = Get-Desktop
+        $app = Get-Desktop $desktop.signer_thumbprint
         if (!$app) { throw 'Desktop was not registered for this Windows user.' }
     }
     if ($app.Version -ne $m.target_dsh) { throw "Installed Desktop is $($app.Version), expected $($m.target_dsh). This package does not upgrade or downgrade Desktop automatically." }
     $dshHome = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $env:USERPROFILE '.dsh' }
     if (![IO.Path]::IsPathRooted($dshHome)) { throw 'DSH_HOME must be an absolute path.' }
-    $profile = Join-Path $dshHome 'profiles/desktop/package.json'
-    if (!(Test-Path -LiteralPath $profile -PathType Leaf)) {
+    $profilePkgPath = Join-Path $dshHome 'profiles/desktop/package.json'
+    if (!(Test-Path -LiteralPath $profilePkgPath -PathType Leaf)) {
         if (!(Get-Process -Name 'DeepSeek Harness' -ErrorAction SilentlyContinue)) { Start-Process -FilePath $app.Exe }
         Write-Host '首次运行：等 DSH 窗口打开，可暂不配置模型。然后从右下角托盘退出 DSH，再回到这里。'
         [void](Read-Host '退出后按 Enter 继续')
-        if (!(Test-Path -LiteralPath $profile -PathType Leaf)) { throw 'Desktop profile not initialized. Confirm DSH_HOME and rerun.' }
+        if (!(Test-Path -LiteralPath $profilePkgPath -PathType Leaf)) { throw 'Desktop profile not initialized. Confirm DSH_HOME and rerun.' }
     } elseif (Get-Process -Name 'DeepSeek Harness' -ErrorAction SilentlyContinue) {
         Write-Host '请先保存工作，并从右下角托盘退出 DSH（只关闭窗口不够）。'
         [void](Read-Host '退出后按 Enter 继续')
@@ -86,7 +86,14 @@ try {
     if (Test-Path -LiteralPath (Join-Path $dshHome 'skills/team-browser-workflow.md')) { throw 'A same-name flat Skill conflicts; no overwrite was made.' }
     $keepRuntime = Test-Path -LiteralPath $runtimeConfig
     if ($keepRuntime) {
-        $old = Get-Content -Raw -LiteralPath $runtimeConfig | ConvertFrom-Json
+        try {
+            $old = Get-Content -Raw -LiteralPath $runtimeConfig | ConvertFrom-Json
+        } catch {
+            throw 'Existing playwrightme.json is invalid JSON; inspect or remove it before retrying.'
+        }
+        if (-not $old -or -not $old.PSObject.Properties['node'] -or -not $old.PSObject.Properties['cli'] -or -not ($old.node -is [string]) -or -not ($old.cli -is [string])) {
+            throw 'Existing playwrightme.json is missing required node/cli fields; inspect or remove it before retrying.'
+        }
         if ($old.node -ceq (Join-Path $runRoot 'node/node.exe') -and $old.cli -ceq (Join-Path $runRoot 'vendor/node_modules/@playwright/mcp/cli.js')) { $keepRuntime = $false }
         # A path issued by this installer may be upgraded, but not a personal setup.
         $browserBase = [regex]::Escape((Join-Path $state 'browser'))
@@ -100,23 +107,28 @@ try {
     Copy-Pinned (Join-Path $PSScriptRoot ('components/' + $plugin.file)) $pluginPath $plugin.sha256
     if (!(Test-Path -LiteralPath $runRoot)) {
         $staging = $runRoot + '.stage-' + [guid]::NewGuid().ToString('N')
-        Expand-Archive -LiteralPath (Join-Path $PSScriptRoot ('components/' + $browser.file)) -DestinationPath $staging
-        if ([IO.Path]::GetFullPath($staging) -ne (Resolve-Path -LiteralPath $staging).Path -or (Test-Path -LiteralPath $runRoot)) { throw 'Runtime staging path changed.' }
-        Move-Item -LiteralPath $staging -Destination $runRoot
+        try {
+            Expand-Archive -LiteralPath (Join-Path $PSScriptRoot ('components/' + $browser.file)) -DestinationPath $staging
+            if ([IO.Path]::GetFullPath($staging) -ne (Resolve-Path -LiteralPath $staging).Path -or (Test-Path -LiteralPath $runRoot)) { throw 'Runtime staging path changed.' }
+            Move-Item -LiteralPath $staging -Destination $runRoot
+        } catch {
+            if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
+            throw
+        }
     }
     $node = Join-Path $runRoot 'node/node.exe'
     $entry = Join-Path $runRoot 'vendor/node_modules/@playwright/mcp/cli.js'
     if (!(Test-Path -LiteralPath $node -PathType Leaf) -or !(Test-Path -LiteralPath $entry -PathType Leaf)) { throw 'Playwright runtime incomplete.' }
-    $pkg = Get-Content -Raw -LiteralPath $profile | ConvertFrom-Json
+    $pkg = Get-Content -Raw -LiteralPath $profilePkgPath | ConvertFrom-Json
     $dep = $null
-    if ($pkg.PSObject.Properties['dependencies']) { $dep = $pkg.dependencies.PSObject.Properties[$plugin.package] }
+    if ($pkg -and $pkg.PSObject.Properties['dependencies'] -and $pkg.dependencies) { $dep = $pkg.dependencies.PSObject.Properties[$plugin.package] }
     $alreadyManaged = $false
-    if ($dep -and $dep.Value.StartsWith('file:')) {
+    if ($dep -and ($dep.Value -is [string]) -and $dep.Value.StartsWith('file:')) {
         $ref = $dep.Value.Substring(5).Replace('/', '\')
-        $refFull = [IO.Path]::GetFullPath([IO.Path]::Combine((Split-Path -Parent $profile), $ref))
+        $refFull = [IO.Path]::GetFullPath([IO.Path]::Combine((Split-Path -Parent $profilePkgPath), $ref))
         $alreadyManaged = ($refFull -eq $pluginPath)
     }
-    $installedManifest = Join-Path (Split-Path -Parent $profile) ('node_modules/' + $plugin.package + '/package.json')
+    $installedManifest = Join-Path (Split-Path -Parent $profilePkgPath) ('node_modules/' + $plugin.package + '/package.json')
     if ($alreadyManaged) {
         $alreadyManaged = (Test-Path -LiteralPath $installedManifest -PathType Leaf) -and ((Get-Content -Encoding UTF8 -Raw -LiteralPath $installedManifest | ConvertFrom-Json).version -eq $plugin.version)
     }
@@ -126,8 +138,12 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'DSH plugin installation failed. No online fallback was attempted.' }
     }
     if (!(Test-Path -LiteralPath $installedManifest -PathType Leaf) -or (Get-Content -Encoding UTF8 -Raw -LiteralPath $installedManifest | ConvertFrom-Json).version -ne $plugin.version) { throw 'The installed plugin is missing or has an unexpected version.' }
-    $current = Get-Content -Encoding UTF8 -Raw -LiteralPath $profile | ConvertFrom-Json
-    $selected = @($current.dsh.profile.bundles) -contains $plugin.package
+    $current = Get-Content -Encoding UTF8 -Raw -LiteralPath $profilePkgPath | ConvertFrom-Json
+    $bundles = $null
+    if ($current -and $current.PSObject.Properties['dsh'] -and $current.dsh -and $current.dsh.PSObject.Properties['profile'] -and $current.dsh.profile -and $current.dsh.profile.PSObject.Properties['bundles']) {
+        $bundles = $current.dsh.profile.bundles
+    }
+    $selected = @($bundles) -contains $plugin.package
     if (!$keepRuntime) {
         [IO.File]::WriteAllText($runtimeConfig, (@{node=$node;cli=$entry} | ConvertTo-Json))
     } else { Write-Host '已保留你原有的 Playwright 运行时配置。' }

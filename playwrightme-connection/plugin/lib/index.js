@@ -89,9 +89,9 @@ exports.apply = function apply(ctx) {
       error && error.message ? error.message : String(error));
   }
 
-  function mount(browser) {
+  function mount(browser, force = false) {
     const next = normalizeBrowser(browser);
-    if (disposed || next === currentBrowser) return;
+    if (disposed || (!force && next === currentBrowser)) return;
     if (typeof disposeServer === 'function') {
       try { disposeServer(); } catch (error) { warn('could not unregister the previous server', error); }
       disposeServer = undefined;
@@ -105,16 +105,32 @@ exports.apply = function apply(ctx) {
     }
   }
 
-  function refresh() {
+  function refresh(force = false) {
     chain = chain.then(async () => {
       if (disposed) return;
       const browser = await readBrowser(ctx);
-      mount(browser);
+      mount(browser, force);
     }).catch((error) => warn('browser choice refresh failed', error));
     return chain;
   }
 
-  const ready = refresh();
+  function handleCredentialUpdate(ref) {
+    if (ref === USE_CHROME_REF) {
+      void refresh(false);
+      return;
+    }
+    if (ref !== EDGE_TOKEN_REF && ref !== CHROME_TOKEN_REF) return;
+    chain = chain.then(async () => {
+      if (disposed) return;
+      const browser = await readBrowser(ctx);
+      const expectedRef = BROWSERS[browser].tokenRef;
+      if (ref === expectedRef || !currentBrowser) {
+        mount(browser, true);
+      }
+    }).catch((error) => warn('token update refresh failed', error));
+  }
+
+  const ready = refresh(false);
   ctx.effect(() => () => {
     disposed = true;
     if (typeof disposeServer === 'function') {
@@ -123,7 +139,7 @@ exports.apply = function apply(ctx) {
     }
   }, 'playwrightme: registered server');
   ctx.effect(() => ctx.on('credentials/reference-updated', (ref) => {
-    if (ref === USE_CHROME_REF) void refresh();
+    handleCredentialUpdate(ref);
   }), 'playwrightme: browser choice updates');
   return ready;
 };

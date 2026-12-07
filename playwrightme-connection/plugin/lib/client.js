@@ -9,6 +9,7 @@ const STYLE={card:{display:"flex",flexDirection:"column",gap:"12px",maxWidth:"56
 
 function normalizeToken(text){
   var out=String(text||"").trim();
+  out=out.replace(/^(?:export\s+|set\s+|\$env:)/i,"").trim();
   if(out.indexOf("PLAYWRIGHT_MCP_EXTENSION_TOKEN")===0){var eq=out.indexOf("=");if(eq>0)out=out.slice(eq+1).trim();}
   if(out.length>1){var first=out.charAt(0),last=out.charAt(out.length-1);if((first==='"'&&last==='"')||(first==="'"&&last==="'"))out=out.slice(1,-1).trim();}
   return out;
@@ -27,14 +28,18 @@ function Card(props){
   const message=note[0],setMessage=note[1];
 
   const refresh=async function(){
-    const result=await props.readStatus();
-    if(!result.ok){
+    try{
+      const result=await props.readStatus();
+      if(!result||!result.ok){
+        setState({loading:false,browser:"msedge",configured:false,writable:false,edge:false,chrome:false,canSwitch:false,error:"读取凭据失败"});
+        return;
+      }
+      setState({loading:false,browser:result.browser,configured:!!result.configured,
+        writable:result.writable!==false,edge:!!result.edge,chrome:!!result.chrome,
+        canSwitch:result.canSwitch!==false,error:""});
+    }catch(e){
       setState({loading:false,browser:"msedge",configured:false,writable:false,edge:false,chrome:false,canSwitch:false,error:"读取凭据失败"});
-      return;
     }
-    setState({loading:false,browser:result.browser,configured:!!result.configured,
-      writable:result.writable!==false,edge:!!result.edge,chrome:!!result.chrome,
-      canSwitch:result.canSwitch!==false,error:""});
   };
   react.useEffect(function(){refresh();},[]);
   if(props.view==="summary")return "为已登录的 Edge 或 Chrome 保存 Playwright 扩展 Token，让 Harness 接管当前浏览器标签页。";
@@ -42,27 +47,42 @@ function Card(props){
   const onSave=async function(){
     if(!value||working)return;
     setWorking(true);setMessage("");
-    const result=await props.save(normalizeToken(value),state.browser);
-    setWorking(false);
-    if(result.ok){setValue("");setMessage("已保存 "+browserOf(state.browser).label+" Token，正在重连。");await refresh();}
-    else setMessage(result.error||"保存失败");
+    try{
+      const result=await props.save(normalizeToken(value),state.browser);
+      if(result&&result.ok){setValue("");setMessage("已保存 "+browserOf(state.browser).label+" Token，正在重连。");await refresh();}
+      else setMessage((result&&result.error)||"保存失败");
+    }catch(e){
+      setMessage("保存失败，请重试或联系管理员");
+    }finally{
+      setWorking(false);
+    }
   };
   const onClear=async function(){
     if(working||!state.configured)return;
     setWorking(true);setMessage("");
-    const result=await props.clear(state.browser);
-    setWorking(false);
-    if(result.ok){setMessage("已清除 "+browserOf(state.browser).label+" Token，连接将断开。");await refresh();}
-    else setMessage(result.error||"清除失败");
+    try{
+      const result=await props.clear(state.browser);
+      if(result&&result.ok){setMessage("已清除 "+browserOf(state.browser).label+" Token，连接将断开。");await refresh();}
+      else setMessage((result&&result.error)||"清除失败");
+    }catch(e){
+      setMessage("清除失败，请重试或联系管理员");
+    }finally{
+      setWorking(false);
+    }
   };
   const onBrowser=async function(event){
     var next=event&&event.target&&event.target.value==="chrome"?"chrome":"msedge";
     if(next===state.browser||working)return;
     setWorking(true);setMessage("");
-    const result=await props.selectBrowser(next);
-    setWorking(false);
-    if(result.ok){setMessage("已切换到 "+browserOf(next).label+"，正在重连。");await refresh();}
-    else setMessage(result.error||"切换失败");
+    try{
+      const result=await props.selectBrowser(next);
+      if(result&&result.ok){setMessage("已切换到 "+browserOf(next).label+"，正在重连。");await refresh();}
+      else setMessage((result&&result.error)||"切换失败");
+    }catch(e){
+      setMessage("切换失败，请重试或联系管理员");
+    }finally{
+      setWorking(false);
+    }
   };
 
   const browser=browserOf(state.browser);

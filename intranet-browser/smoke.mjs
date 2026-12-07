@@ -23,7 +23,17 @@ child.stdin.on('error', () => {});
 child.on('error', error => console.error(error));
 const lines = createInterface({input: child.stdout});
 lines.on('line', line => {
-  const message = JSON.parse(line);
+  if (!line.trim()) return;
+  let message;
+  try {
+    message = JSON.parse(line);
+  } catch (error) {
+    for (const [id, done] of pending) {
+      pending.delete(id);
+      done({ error: { message: 'Invalid JSON from MCP stdout: ' + error.message } });
+    }
+    return;
+  }
   const done = pending.get(message.id);
   pending.delete(message.id);
   done?.(message);
