@@ -14,7 +14,7 @@ class TestTeamSkillPack(unittest.TestCase):
     def test_no_legacy_ds_tmp_leakage(self):
         forbidden = ('dsh-client.example.yml', 'start-mcp.ps1', '启动Harness.cmd', 'tools.cmd python', '0.2.2-rc.1')
         files = [TEAM_DIR / 'SKILL.md'] + sorted((TEAM_DIR / 'references').glob('*.md'))
-        self.assertEqual(len(files), 4)
+        self.assertEqual(len(files), 5)
         for path in files:
             text = path.read_text(encoding='utf-8')
             for marker in forbidden:
@@ -26,8 +26,8 @@ class TestTeamSkillPack(unittest.TestCase):
         self.assertEqual(meta['id'], 'skill')
         self.assertEqual(meta['file'], 'team-browser-workflow.md')
         targets = [ref['target'] for ref in meta['references']]
-        self.assertEqual(targets, ['PITFALLS.md', 'STATE-AND-ASSERTIONS.md', 'TOOL-RECIPES.md'])
-        self.assertEqual(len(pack_items), 4)
+        self.assertEqual(targets, ['CLOUD-AND-DATA-QUERY.md', 'PITFALLS.md', 'STATE-AND-ASSERTIONS.md', 'TOOL-RECIPES.md'])
+        self.assertEqual(len(pack_items), 5)
         for src, arc_name, sha in pack_items:
             expected = hashlib.sha256(src.read_bytes()).hexdigest()
             self.assertEqual(sha, expected)
