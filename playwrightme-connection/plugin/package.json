@@ -1,7 +1,7 @@
 {
   "name": "@local/playwrightme-connection",
-  "version": "0.1.5",
-  "description": "Playwright browser connection for DeepSeek Harness: registers the extension-mode MCP server for Edge or Chrome and a Settings card for per-browser tokens.",
+  "version": "0.1.6",
+  "description": "Playwright browser connection for DeepSeek Harness: registers the extension-mode MCP server for Edge or Chrome and a sidebar panel for per-browser tokens.",
   "license": "UNLICENSED",
   "exports": {
     ".": "./lib/index.js",
@@ -14,7 +14,8 @@
     "client": {
       "platform": "web",
       "inject": [
-        "@deepseek-ai/dsh-client-ui-settings"
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
       ]
     }
   },

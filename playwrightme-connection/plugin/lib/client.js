@@ -5,7 +5,10 @@ const EDGE_REF="PLAYWRIGHT_MCP_EXTENSION_TOKEN";
 const CHROME_REF="PLAYWRIGHT_MCP_EXTENSION_TOKEN_CHROME";
 const USE_CHROME_REF="PLAYWRIGHTME_USE_CHROME";
 const BROWSERS={msedge:{label:"Microsoft Edge",ref:EDGE_REF},chrome:{label:"Google Chrome",ref:CHROME_REF}};
-const STYLE={card:{display:"flex",flexDirection:"column",gap:"12px",maxWidth:"560px"},field:{display:"flex",flexDirection:"column",gap:"6px"},label:{fontSize:"12px",fontWeight:500},select:{padding:"6px 8px",maxWidth:"260px"},row:{display:"flex",gap:"8px",alignItems:"center"},input:{flex:"1",padding:"6px 8px"},hint:{opacity:0.72,fontSize:"12px",lineHeight:1.5},bad:{color:"#b42318"},ok:{color:"#067647"}};
+const PANEL_ID="playwrightme";
+const PANEL_TITLE="浏览器连接";
+const PANEL_SUBTITLE="为已登录的 Edge 或 Chrome 保存 Playwright 扩展 Token，让 Harness 接管当前浏览器标签页。";
+const STYLE={page:{padding:"28px 32px",height:"100%",overflowY:"auto",boxSizing:"border-box"},header:{marginBottom:"18px"},title:{margin:"0 0 6px 0",fontSize:"18px",fontWeight:600},subtitle:{margin:0,opacity:0.72,fontSize:"13px",lineHeight:1.5},card:{display:"flex",flexDirection:"column",gap:"12px",maxWidth:"560px"},field:{display:"flex",flexDirection:"column",gap:"6px"},label:{fontSize:"12px",fontWeight:500},select:{padding:"6px 8px",maxWidth:"260px"},row:{display:"flex",gap:"8px",alignItems:"center"},input:{flex:"1",padding:"6px 8px"},hint:{opacity:0.72,fontSize:"12px",lineHeight:1.5},bad:{color:"#b42318"},ok:{color:"#067647"}};
 
 function normalizeToken(text){
   var out=String(text||"").trim();
@@ -42,7 +45,7 @@ function Card(props){
     }
   };
   react.useEffect(function(){refresh();},[]);
-  if(props.view==="summary")return "为已登录的 Edge 或 Chrome 保存 Playwright 扩展 Token，让 Harness 接管当前浏览器标签页。";
+  if(props.view==="summary")return PANEL_SUBTITLE;
 
   const onSave=async function(){
     if(!value||working)return;
@@ -109,6 +112,24 @@ function Card(props){
   ]);
 }
 
+function BrowserIcon(props){
+  var size=(props&&props.size)||16;
+  return h("svg",{width:size,height:size,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:1.7,strokeLinecap:"round",strokeLinejoin:"round","aria-hidden":true},
+    h("rect",{x:3,y:4,width:18,height:16,rx:2.5}),
+    h("path",{d:"M3 9h18M8 4v5"})
+  );
+}
+
+function Panel(props){
+  return h("div",{style:STYLE.page},[
+    h("div",{key:"header",style:STYLE.header},[
+      h("h2",{key:"title",style:STYLE.title},PANEL_TITLE),
+      h("p",{key:"subtitle",style:STYLE.subtitle},PANEL_SUBTITLE),
+    ]),
+    h(Card,Object.assign({key:"card"},props)),
+  ]);
+}
+
 const inject=["slots","locale","remote","remote.credentials"];
 function apply(ctx){
   const api={
@@ -140,7 +161,15 @@ function apply(ctx){
       return response&&response.ok?{ok:true}:{ok:false,error:"切换失败，请重试或联系管理员"};
     },
   };
-  ctx.slots.inject("settings.section",()=>ctx.slots.register({name:"settings.section",id:"playwrightme",order:60,label:()=>"浏览器连接",inject:()=>api},Card));
-  try{globalThis.__playwrightmeConnection={registered:true,version:"0.1.5"};}catch(e){}
+  var registerMain=function(){return ctx.slots.inject("main",function(){return ctx.slots.register({name:"main",key:PANEL_ID},function(){return h(Panel,api);});});};
+  var registerSidebar=function(){return ctx.slots.inject("sidebar.panellist",function(){return ctx.slots.register({name:"sidebar.panellist",id:PANEL_ID,order:60,label:function(){return PANEL_TITLE;}},BrowserIcon);});};
+  if(typeof ctx.effect==="function"){
+    ctx.effect(registerMain,"playwrightme-connection: main panel");
+    ctx.effect(registerSidebar,"playwrightme-connection: sidebar launcher");
+  }else{
+    registerMain();
+    registerSidebar();
+  }
+  try{globalThis.__playwrightmeConnection={registered:true,version:"0.1.6"};}catch(e){}
 }
 exports.apply=apply;exports.inject=inject;return module.exports}});

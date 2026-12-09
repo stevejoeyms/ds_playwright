@@ -7,7 +7,7 @@
 | `verify_text_visible` 不存在 | 默认 25 工具未开启 `--caps=testing`，用可见快照与业务预期判断，不得虚构工具 |
 | 传了默认值仍报缺参数 | `take_screenshot` 的 `scale`、`console_messages` 的 `level`、`network_requests` 的 `static` 均为 schema 必填 |
 | 点击后继续使用旧 `target` | 页面重绘、刷新、切页或展开弹窗后必须重新 `find`/`snapshot`，不复用过期 `target` |
-| 保存或切换浏览器后仍连旧环境 | 0.1.5+ 插件会在保存/切换时自动重挂 `playwright_me`；若仍异常，先核对「设置 → 浏览器连接」状态与扩展连接弹窗，不要重复启动外部脚本 |
+| 保存或切换浏览器后仍连旧环境 | 0.1.5+ 插件会在保存/切换时自动重挂 `playwright_me`；若仍异常，先核对左侧栏「浏览器连接」状态与扩展连接弹窗，不要重复启动外部脚本 |
 | 后台标签页 `hidden` 就断定无法输入 | `visibilityState` 不等于元素不可操作；先核对当前 tab/frame、定位歧义、可编辑状态与原始报错 |
 | `tabs list` 看不到原有业务页 | 仅展示扩展已授权或当前隔离会话的标签页；确认扩展授权范围或由用户在浏览器中切到目标页 |
 | 父页看不到输入框 | 检查快照中的 iframe 子树与 `f` 前缀 `target`；不要直接绕开父页去打开 iframe URL |

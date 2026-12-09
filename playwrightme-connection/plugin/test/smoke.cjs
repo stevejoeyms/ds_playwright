@@ -46,13 +46,19 @@ function makeHostContext(resolve) {
   return { calls, listeners, effects, ctx, disposed: () => disposedCount };
 }
 function loadClient(options = {}) {
-  let registration;
+  const registrations = {};
+  const injectedSlots = [];
+  const effectLabels = [];
   const workingHistory = [];
   const messageHistory = [];
   let stateIndex = 0;
   const initialStates = options.initialStates || [];
   const react = {
-    createElement: (type, props, children) => ({ type, props, children }),
+    createElement: (type, props, ...children) => ({
+      type,
+      props,
+      children: children.length === 0 ? undefined : (children.length === 1 ? children[0] : children),
+    }),
     useState: (initial) => {
       const idx = stateIndex++;
       const current = idx in initialStates ? initialStates[idx] : initial;
@@ -63,6 +69,14 @@ function loadClient(options = {}) {
     },
     useEffect: () => {},
   };
+  function render(node) {
+    if (Array.isArray(node)) return node.map(render);
+    if (!node || typeof node !== 'object') return node;
+    if (typeof node.type === 'function') return render(node.type(node.props || {}));
+    return Object.assign({}, node, {
+      children: Array.isArray(node.children) ? node.children.map(render) : render(node.children),
+    });
+  }
   const window = { __ModuleLoader__: { load: ({ id, factory }) => {
     assert.equal(id, '@local/playwrightme-connection');
     window.__loaded = factory((name) => {
@@ -85,16 +99,23 @@ function loadClient(options = {}) {
     unset: async (ref) => { calls.push(['unset', ref]); return { ok: true }; },
   };
   const ctx = {
+    effect: (fn, label) => { effectLabels.push(label); return fn(); },
     slots: {
-      inject: (name, register) => { assert.equal(name, 'settings.section'); register(); },
-      register: (definition, component) => { registration = { definition, component }; },
+      inject: (name, register) => {
+        assert.notEqual(name, 'settings.section', 'must not register under settings.section');
+        injectedSlots.push(name);
+        return register();
+      },
+      register: (definition, component) => {
+        registrations[definition.name] = { definition, component };
+      },
     },
     remote: {
       credentials: Object.assign({}, defaultCreds, options.credentials || {}),
     },
   };
   mod.apply(ctx);
-  return { mod, registration, calls, workingHistory, messageHistory };
+  return { mod, registrations, injectedSlots, effectLabels, render, calls, workingHistory, messageHistory };
 }
 
 (async () => {
@@ -157,30 +178,41 @@ function loadClient(options = {}) {
       assert.equal(warnings.length, 1);
     });
 
-    await check('client: exposes the Edge/Chrome card and per-browser credentials', async () => {
-      const { mod, registration, calls } = loadClient();
+    await check('client: AC-07 registers left sidebar launcher and main panel with matching key', async () => {
+      const { mod, registrations, injectedSlots, effectLabels, render, calls } = loadClient();
       assert.equal(typeof mod.apply, 'function');
       assert.deepEqual(mod.inject, ['slots', 'locale', 'remote', 'remote.credentials']);
-      assert.equal(registration.definition.id, 'playwrightme');
-      assert.equal(registration.definition.label(), '浏览器连接');
-      const injected = registration.definition.inject();
+      assert.deepEqual(injectedSlots, ['main', 'sidebar.panellist']);
+      assert.equal(effectLabels.length, 2);
 
-      const status = await injected.readStatus();
+      const mainReg = registrations.main;
+      const sideReg = registrations['sidebar.panellist'];
+      assert.equal(mainReg.definition.key, 'playwrightme');
+      assert.equal(sideReg.definition.id, 'playwrightme');
+      assert.equal(sideReg.definition.label(), '浏览器连接');
+
+      const icon = sideReg.component({ size: 18 });
+      assert.equal(icon.type, 'svg');
+      assert.equal(icon.props.width, 18);
+
+      const rawTree = mainReg.component();
+      const api = rawTree.props;
+      const status = await api.readStatus();
       assert.equal(status.ok, true);
       assert.equal(status.browser, 'chrome');
       assert.equal(status.chrome, true);
       assert.equal(status.edge, false);
 
-      assert.deepEqual(await injected.save('tok', 'chrome'), { ok: true });
+      assert.deepEqual(await api.save('tok', 'chrome'), { ok: true });
       assert.deepEqual(calls.pop(), ['set', 'PLAYWRIGHT_MCP_EXTENSION_TOKEN_CHROME', 'tok']);
-      assert.deepEqual(await injected.clear('msedge'), { ok: true });
+      assert.deepEqual(await api.clear('msedge'), { ok: true });
       assert.deepEqual(calls.pop(), ['unset', 'PLAYWRIGHT_MCP_EXTENSION_TOKEN']);
-      assert.deepEqual(await injected.selectBrowser('chrome'), { ok: true });
+      assert.deepEqual(await api.selectBrowser('chrome'), { ok: true });
       assert.deepEqual(calls.pop(), ['set', 'PLAYWRIGHTME_USE_CHROME', '1']);
-      assert.deepEqual(await injected.selectBrowser('msedge'), { ok: true });
+      assert.deepEqual(await api.selectBrowser('msedge'), { ok: true });
       assert.deepEqual(calls.pop(), ['unset', 'PLAYWRIGHTME_USE_CHROME']);
 
-      const tree = registration.component({ t: (k) => k, view: 'full', ...injected });
+      const tree = render(rawTree);
       assert.ok(tree && tree.type === 'div');
       function find(node, type) {
         if (!node || typeof node !== 'object') return undefined;
@@ -191,6 +223,8 @@ function loadClient(options = {}) {
         }
         return undefined;
       }
+      const heading = find(tree, 'h2');
+      assert.ok(heading && heading.children === '浏览器连接');
       const select = find(tree, 'select');
       assert.ok(select, 'browser select is rendered');
       assert.equal(select.props.value, 'msedge');
@@ -258,21 +292,19 @@ function loadClient(options = {}) {
         "$env:PLAYWRIGHT_MCP_EXTENSION_TOKEN='tok-123'",
         'set PLAYWRIGHT_MCP_EXTENSION_TOKEN=tok-123',
       ]) {
-        const { registration, calls } = loadClient({
+        const { registrations, render, calls } = loadClient({
           initialStates: [{ loading: false, browser: 'msedge', configured: false, writable: true, edge: false, chrome: false, canSwitch: true, error: '' }, raw, false, ''],
         });
-        const injected = registration.definition.inject();
-        const tree = registration.component({ t: (k) => k, view: 'full', ...injected });
+        const tree = render(registrations.main.component());
         const saveBtn = findBtn(tree, '保存 / 替换');
         await saveBtn.props.onClick();
         assert.deepEqual(calls.pop(), ['set', 'PLAYWRIGHT_MCP_EXTENSION_TOKEN', 'tok-123']);
       }
       for (const emptyRaw of ['PLAYWRIGHT_MCP_EXTENSION_TOKEN=', '   ', 'export PLAYWRIGHT_MCP_EXTENSION_TOKEN=""']) {
-        const { registration, calls } = loadClient({
+        const { registrations, render, calls } = loadClient({
           initialStates: [{ loading: false, browser: 'msedge', configured: false, writable: true, edge: false, chrome: false, canSwitch: true, error: '' }, emptyRaw, false, ''],
         });
-        const injected = registration.definition.inject();
-        const tree = registration.component({ t: (k) => k, view: 'full', ...injected });
+        const tree = render(registrations.main.component());
         const saveBtn = findBtn(tree, '保存 / 替换');
         await saveBtn.props.onClick();
         assert.equal(calls.length, 0, 'empty normalized token must not call credentials.set');
@@ -289,14 +321,13 @@ function loadClient(options = {}) {
         }
         return undefined;
       }
-      const { registration, workingHistory, messageHistory } = loadClient({
+      const { registrations, render, workingHistory, messageHistory } = loadClient({
         initialStates: [{ loading: false, browser: 'msedge', configured: false, writable: true, edge: false, chrome: false, canSwitch: true, error: '' }, 'tok-xyz', false, ''],
         credentials: {
           set: async () => { throw new Error('IPC disconnected'); },
         },
       });
-      const injected = registration.definition.inject();
-      const tree = registration.component({ t: (k) => k, view: 'full', ...injected });
+      const tree = render(registrations.main.component());
       const saveBtn = findBtn(tree, '保存 / 替换');
       await saveBtn.props.onClick();
       assert.deepEqual(workingHistory, [true, false], 'working lock must be released on rejection');

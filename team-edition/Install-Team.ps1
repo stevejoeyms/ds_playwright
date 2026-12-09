@@ -166,7 +166,7 @@ try {
         }
     }
     [IO.File]::WriteAllText($skillStamp, $parts.skill.sha256)
-    Write-Host '部署完毕。打开 DSH → 设置 → 浏览器连接。' -ForegroundColor Green
+    Write-Host '部署完毕。打开 DSH，点击左侧栏「浏览器连接」。' -ForegroundColor Green
     if (!$selected) { Write-Host '插件当前未启用；保留了原状态，请在 DSH「插件」中启用。' -ForegroundColor Yellow }
     Start-Process -FilePath $app.Exe
 } catch {

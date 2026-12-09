@@ -4,11 +4,11 @@
 
 - [团队版部署与升级](team-edition/README.md)：单 ZIP 试装方案。官方 EXE 的签名与归档完整性已验证；未签名的 PowerShell 入口被本机策略拦截，尚待 IT 签名和内网目标机验收。
 - [Playwright 运行时](intranet-browser/README.md)：固定 Node 和 Playwright MCP 版本；隔离 Edge 启动器独立，不由团队版默认登记。
-- [DSH 插件](playwrightme-connection/plugin/package.json)：0.1.5，Edge/Chrome 分开保存凭据。测试：`node playwrightme-connection/plugin/test/smoke.cjs`。
+- [DSH 插件](playwrightme-connection/plugin/package.json)：0.1.6，左侧栏「浏览器连接」面板，Edge/Chrome 分开保存凭据。测试：`node playwrightme-connection/plugin/test/smoke.cjs`。
 
 ## Edge 首次设置
 
-在要使用的工作配置打开 `edge://extensions`，选择「加载解压缩的扩展」，选 IT 批准的、直接包含 `manifest.json` 的目录；之后保留目录不移动。公司策略不允许时交 IT。然后在扩展里点复制，到 DSH「设置 → 浏览器连接」选择 Edge，粘贴保存一次。不要提交或分享 Token。同一工作配置、凭据不变时日常无需重复设置。
+在要使用的工作配置打开 `edge://extensions`，选择「加载解压缩的扩展」，选 IT 批准的、直接包含 `manifest.json` 的目录；之后保留目录不移动。公司策略不允许时交 IT。然后在扩展里点复制，到 DSH 左侧栏「浏览器连接」选择 Edge，粘贴保存一次。不要提交或分享 Token。同一工作配置、凭据不变时日常无需重复设置。
 
 ## 归档范围
 
