@@ -15,3 +15,6 @@
 - Absolute legacy paths remain accepted.
 - Invalid relative candidate falls through to next descriptor.
 - Missing files produce no registration and no connection assertion.
+
+## 3. Archive gate
+- [ ] 3.1 Complete independent 1+1 blind review before archiving.

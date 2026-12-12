@@ -173,7 +173,12 @@ function loadClient(options = {}) {
       writeFileSync(join(relocated, 'node_modules', '@playwright', 'mcp', 'cli.js'), '');
       const descriptor = join(relocated, 'playwrightme.json');
       writeFileSync(descriptor, JSON.stringify({ node: 'node/node.exe', cli: 'node_modules/@playwright/mcp/cli.js' }));
-      const runtime = host.readRuntime({ PLAYWRIGHTME_RUNTIME: descriptor });
+      const invalid = join(relocated, 'invalid.json');
+      for (const node of ['', '.', 'missing.exe']) {
+        writeFileSync(invalid, JSON.stringify({ node, cli: 'node/node.exe' }));
+        assert.equal(host.readRuntime({ PLAYWRIGHTME_RUNTIME: invalid }), undefined);
+      }
+      const runtime = host.readRuntime({ PLAYWRIGHTME_RUNTIME: invalid, DSH_HOME: relocated });
       assert.equal(runtime.node, join(relocated, 'node', 'node.exe'));
       assert.equal(runtime.cli, join(relocated, 'node_modules', '@playwright', 'mcp', 'cli.js'));
     });

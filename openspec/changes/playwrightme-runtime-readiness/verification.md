@@ -13,3 +13,5 @@ Code version: `@local/playwrightme-connection` 0.1.7. Environment: macOS develop
 | Archived changes | OpenSpec | `openspec validate --archived --strict --no-interactive` | Passed, 4/4 | CLI summary |
 
 Real Windows runtime relocation, extension connection, browser automation and intranet SSO: **unverified**; these require target machine and user token. MCP registration only confirms runtime configuration and launch, not browser connectivity.
+
+Final review on 0.1.7 covered AC-08 and AC-09. Reran the 12 smoke checks after adding empty value, directory and missing-file fallback assertions. The 3 team tests passed with `python -m unittest discover -s team-edition -p 'test*.py'`. Rebuilt only the plugin with `npm pack --ignore-scripts --offline` in playwrightme-connection/plugin and recorded SHA256 in team-edition/release.lock.json. Local smoke covers registration with mocks. A real extension connection has not been tested. Reopened the change pending independent blind review. Current and archived strict checks both passed 4/4 after reopening.

@@ -89,7 +89,7 @@ function Card(props){
   };
 
   const browser=browserOf(state.browser);
-  const statusText=state.loading?"正在读取状态…":(state.error?state.error:(state.configured?"已保存 Token":"尚未保存 Token"));
+  const statusText=state.loading?"正在读取状态…":(state.error?state.error:(state.configured?"已保存 Token，连接状态需通过浏览器操作确认":"尚未保存 Token"));
   return h("div",{style:STYLE.card},[
     h("p",{key:"intro",style:STYLE.hint},"选择要接管的浏览器，再粘贴该浏览器扩展页里的 Token。Edge 与 Chrome 的 Token 分开保存，切换不会清除另一个。"),
     h("label",{key:"browser",style:STYLE.field},[
@@ -170,6 +170,6 @@ function apply(ctx){
     registerMain();
     registerSidebar();
   }
-  try{globalThis.__playwrightmeConnection={registered:true,version:"0.1.6"};}catch(e){}
+  try{globalThis.__playwrightmeConnection={registered:true,version:"0.1.7"};}catch(e){}
 }
 exports.apply=apply;exports.inject=inject;return module.exports}});

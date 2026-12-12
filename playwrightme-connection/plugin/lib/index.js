@@ -3,8 +3,8 @@
 // One server only. The browser choice is a small non-secret marker in the
 // credential store; a marker change remounts the registration live, so the
 // Settings card does not require a Harness restart for browser or token edits.
-const { existsSync, readFileSync } = require('node:fs');
-const { join, dirname, isAbsolute } = require('node:path');
+const { statSync, readFileSync } = require('node:fs');
+const { join, dirname, resolve } = require('node:path');
 
 const SERVER = 'playwright_me';
 const TOKEN_ENV = 'PLAYWRIGHT_MCP_EXTENSION_TOKEN';
@@ -20,21 +20,21 @@ exports.name = '@local/playwrightme-connection';
 exports.inject = ['mcpManager', 'credentials'];
 
 function readRuntime(env) {
-  const candidates = [];
-  if (env.PLAYWRIGHTME_RUNTIME) candidates.push(env.PLAYWRIGHTME_RUNTIME);
-  if (env.DSH_HOME) candidates.push(join(env.DSH_HOME, 'playwrightme.json'));
-  candidates.push(join(env.USERPROFILE || '', '.dsh', 'playwrightme.json'));
-  for (const file of candidates) {
-    if (!file || !existsSync(file)) continue;
+  const candidates = [
+    env.PLAYWRIGHTME_RUNTIME,
+    env.DSH_HOME && join(env.DSH_HOME, 'playwrightme.json'),
+    env.USERPROFILE && join(env.USERPROFILE, '.dsh', 'playwrightme.json'),
+  ];
+  for (const file of candidates.filter(Boolean)) {
     try {
-      const data = JSON.parse(readFileSync(file, 'utf8'));
-      if (data && typeof data.node === 'string' && typeof data.cli === 'string') {
-        const base = dirname(file);
-        const node = isAbsolute(data.node) ? data.node : join(base, data.node);
-        const cli = isAbsolute(data.cli) ? data.cli : join(base, data.cli);
-        if (existsSync(node) && existsSync(cli)) return { ...data, node, cli, descriptor: file };
-      }
-    } catch { /* try the next candidate */ }
+      const { node, cli } = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+      if (![node, cli].every(value => typeof value === 'string' && value.trim())) continue;
+      const base = dirname(resolve(file));
+      const runtime = { node: resolve(base, node), cli: resolve(base, cli) };
+      if (Object.values(runtime).every(target => statSync(target).isFile())) return runtime;
+    } catch {
+      // An unavailable descriptor must not prevent a valid profile fallback.
+    }
   }
   return undefined;
 }
@@ -75,7 +75,7 @@ function serverConfig(runtime, browser) {
 exports.apply = function apply(ctx) {
   const runtime = readRuntime(process.env);
   if (!runtime) {
-    ctx.logger?.warn?.('playwrightme: runtime unavailable; configure PLAYWRIGHTME_RUNTIME or install the intranet kit, then restart DSH.');
+    ctx.logger?.warn?.('playwrightme: runtime unavailable. Check node and cli files in playwrightme.json or set PLAYWRIGHTME_RUNTIME, then restart DSH.');
     return;
   }
   if (typeof ctx.mcpManager?.register !== 'function') {

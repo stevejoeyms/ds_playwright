@@ -41,14 +41,3 @@ The client plugin SHALL declare `@deepseek-ai/dsh-client-ui-layout` and `@deepse
 #### Scenario: AC-07 Sidebar launcher and main panel share the same panel key
 - **WHEN** `apply(ctx)` runs on the client plugin
 - **THEN** it MUST inject into `sidebar.panellist` with `id: "playwrightme"` and `label() === "浏览器连接"`, and inject into `main` with `key: "playwrightme"`, and MUST NOT inject into `settings.section`
-
-### Requirement: Runtime descriptor relocation and diagnostics
-The host plugin SHALL resolve relative `node` and `cli` entries against the directory containing the selected runtime descriptor, while continuing to accept existing absolute entries. If no valid runtime can be found, it SHALL log actionable setup guidance and leave the MCP server unregistered without implying that a browser connection was attempted.
-
-#### Scenario: Relative runtime descriptor resolves after relocation
-- **WHEN** a valid descriptor contains relative node and cli paths
-- **THEN** both paths are resolved relative to that descriptor and the MCP server is registered with them
-
-#### Scenario: Runtime unavailable is accurately reported
-- **WHEN** no candidate descriptor has existing node and cli files
-- **THEN** no server is registered and the warning explains how to configure/install runtime and restart DSH
