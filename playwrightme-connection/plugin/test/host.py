@@ -33,10 +33,11 @@ class Receiver(BaseHTTPRequestHandler):
         self.server.received.append(data)
         print("received", len(self.server.received), flush=True)
         n = len(self.server.received)
-        done=n>4
-        tool="mcp__playwright_me__browser_"+("snapshot" if n==1 else "click")
-        output="OK"
-        if n>1: print(str(data['messages'][-1])[-260:])
+        done = n > 4
+        tool = "mcp__playwright_me__browser_" + ("snapshot" if n == 1 else "click")
+        output = "OK"
+        if n > 1:
+            print(str(data["messages"][-1])[-260:])
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
@@ -70,9 +71,7 @@ class Receiver(BaseHTTPRequestHandler):
             if done
             else {
                 "type": "input_json_delta",
-                "partial_json": json.dumps(
-                    dict(target=f"e{n}")
-                ),
+                "partial_json": json.dumps(dict(target=f"e{n}")),
             },
         )
         emit("content_block_stop", index=0)
@@ -107,13 +106,28 @@ def main():
                     {"id": "llm-deepseek", "config": {"baseURL": root}},
                     {
                         "insert": [
-                            dict(id="test-browser", name=str(pathlib.Path(__file__).resolve().with_name("fixture.cjs")))
+                            dict(
+                                id="test-browser",
+                                name=str(
+                                    pathlib.Path(__file__)
+                                    .resolve()
+                                    .with_name("fixture.cjs")
+                                ),
+                            )
                         ]
                     },
                 ]
             )
         )
         env = {
+            **{
+                k: os.environ[k]
+                for k in ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT")
+                if k in os.environ
+            },
+            "TEMP": tmp,
+            "TMP": tmp,
+            "PYTHONUTF8": "1",
             "HOME": tmp,
             "USERPROFILE": tmp,
             "DSH_HOME": str(path.parent / ".dsh"),
@@ -130,12 +144,30 @@ def main():
             input="review",
             stdout=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
             timeout=35,
             check=True,
         )
-        assert len(up.received)==5
-        for req,expected in zip(up.received[1:],["result-0-0","result-1-1","result-2-1","未获许可"]):
-            assert expected in str(req["messages"][-1]),expected
+        assert len(up.received) == 5
+        for req, expected in zip(
+            up.received[1:], ["result-0-0", "result-1-1", "result-2-1", "未获许可"]
+        ):
+            assert expected in str(req["messages"][-1]), expected
 
-if __name__=="__main__":
+
+if not __debug__:
+    raise SystemExit("E2E requires Python assertions. Disable -O and PYTHONOPTIMIZE.")
+
+if __name__ == "__main__":
     main()
+    print("PASS DSH read, write consent, reuse and cross-host denial", flush=True)
+    if sys.argv[1:] == ["--with-browser"]:
+        cli = pathlib.Path(os.environ.get("MCP_CLI", ""))
+        if not cli.is_file():
+            raise SystemExit("MCP_CLI must point to @playwright/mcp/cli.js")
+        subprocess.run(
+            ["node", str(pathlib.Path(__file__).with_name("live.cjs"))],
+            env={**os.environ, "MCP_CLI": str(cli.resolve())},
+            timeout=45,
+            check=True,
+        )

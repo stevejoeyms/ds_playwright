@@ -28,3 +28,7 @@
 `@local/playwrightme-connection` 0.1.8 registers the browser MCP server only when it can read a runtime descriptor. Set `PLAYWRIGHTME_RUNTIME` to a JSON descriptor, or place `playwrightme.json` under `%DSH_HOME%` / `%USERPROFILE%\\.dsh`. The descriptor accepts absolute `node` and `cli` paths, or paths relative to the descriptor file, for example `{"node":"runtime/node/node.exe","cli":"runtime/vendor/node_modules/@playwright/mcp/cli.js"}`. On Windows, `playwrightme-connection/setup-connection.ps1` writes the descriptor from an extracted browser runtime. If the runtime is moved, relative descriptors remain valid when the descriptor moves with it; absolute descriptors need regeneration.
 
 The sidebar stores the extension token locally as a credential. A registered MCP server means only that the runtime was configured and launched by DSH; it does not confirm an Edge/Chrome extension connection or intranet SSO. Real browser and SSO behavior remains target-machine validation.
+
+## 测试与验收
+
+[对话授权与真实浏览器连接 E2E 用例、运行命令和待验项](E2E.md)
