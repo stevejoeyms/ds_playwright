@@ -4,7 +4,7 @@
 // credential store; a marker change remounts the registration live, so the
 // Settings card does not require a Harness restart for browser or token edits.
 const { existsSync, readFileSync } = require('node:fs');
-const { join } = require('node:path');
+const { join, dirname, isAbsolute } = require('node:path');
 
 const SERVER = 'playwright_me';
 const TOKEN_ENV = 'PLAYWRIGHT_MCP_EXTENSION_TOKEN';
@@ -28,8 +28,12 @@ function readRuntime(env) {
     if (!file || !existsSync(file)) continue;
     try {
       const data = JSON.parse(readFileSync(file, 'utf8'));
-      if (data && typeof data.node === 'string' && typeof data.cli === 'string'
-          && existsSync(data.node) && existsSync(data.cli)) return data;
+      if (data && typeof data.node === 'string' && typeof data.cli === 'string') {
+        const base = dirname(file);
+        const node = isAbsolute(data.node) ? data.node : join(base, data.node);
+        const cli = isAbsolute(data.cli) ? data.cli : join(base, data.cli);
+        if (existsSync(node) && existsSync(cli)) return { ...data, node, cli, descriptor: file };
+      }
     } catch { /* try the next candidate */ }
   }
   return undefined;
@@ -71,7 +75,7 @@ function serverConfig(runtime, browser) {
 exports.apply = function apply(ctx) {
   const runtime = readRuntime(process.env);
   if (!runtime) {
-    ctx.logger?.warn?.('playwrightme: runtime not found; run the intranet kit Setup or set PLAYWRIGHTME_RUNTIME.');
+    ctx.logger?.warn?.('playwrightme: runtime unavailable; configure PLAYWRIGHTME_RUNTIME or install the intranet kit, then restart DSH.');
     return;
   }
   if (typeof ctx.mcpManager?.register !== 'function') {

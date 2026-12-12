@@ -165,6 +165,19 @@ function loadClient(options = {}) {
       assert.equal(h.calls.length, 2, 'a repeated marker notification keeps the live registration');
     });
 
+    await check('host: relative descriptor paths resolve from descriptor directory', async () => {
+      const relocated = join(dir, 'relocated');
+      fs.mkdirSync(join(relocated, 'node_modules', '@playwright', 'mcp'), { recursive: true });
+      fs.mkdirSync(join(relocated, 'node'), { recursive: true });
+      writeFileSync(join(relocated, 'node', 'node.exe'), '');
+      writeFileSync(join(relocated, 'node_modules', '@playwright', 'mcp', 'cli.js'), '');
+      const descriptor = join(relocated, 'playwrightme.json');
+      writeFileSync(descriptor, JSON.stringify({ node: 'node/node.exe', cli: 'node_modules/@playwright/mcp/cli.js' }));
+      const runtime = host.readRuntime({ PLAYWRIGHTME_RUNTIME: descriptor });
+      assert.equal(runtime.node, join(relocated, 'node', 'node.exe'));
+      assert.equal(runtime.cli, join(relocated, 'node_modules', '@playwright', 'mcp', 'cli.js'));
+    });
+
     await check('host: stays quiet without a runtime', async () => {
       const warnings = [];
       const ctx = {
@@ -176,6 +189,7 @@ function loadClient(options = {}) {
       };
       await withRuntime(join(dir, 'missing.json'), () => host.apply(ctx));
       assert.equal(warnings.length, 1);
+      assert.match(String(warnings[0]), /runtime unavailable/i);
     });
 
     await check('client: AC-07 registers left sidebar launcher and main panel with matching key', async () => {
@@ -338,5 +352,5 @@ function loadClient(options = {}) {
   }
 
   if (failures.length) { console.log('SMOKE FAIL'); process.exit(1); }
-  console.log('SMOKE PASS (11 checks)');
+  console.log('SMOKE PASS (12 checks)');
 })();
