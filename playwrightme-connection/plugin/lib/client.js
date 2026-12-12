@@ -47,12 +47,36 @@ function Card(props){
   react.useEffect(function(){refresh();},[]);
   if(props.view==="summary")return PANEL_SUBTITLE;
 
+  const testConnection=async function(mode){
+    setWorking(true);
+    setMessage(mode==="saved"?"已保存，正在测试连接…":"正在测试连接…");
+    const results={
+      passed:"连接通过。业务系统登录状态需另行确认。",
+      credentials:"连接凭据被拒绝，请核对当前浏览器的 Token。",
+      extension:"扩展未响应，请确认已安装并启用。",
+      runtime:"运行环境缺失，请检查安装后重启。",
+      busy:"浏览器正在使用，请稍后测试。",
+      cleanup:"测试页未能关闭，请手动关闭 DSH 连接测试页。",
+      restricted:"测试页操作受限，请检查浏览器策略。",
+      stale:"连接已变更，请重新测试。",
+      timeout:"连接超时，请检查扩展及测试页是否已关闭。",
+      incomplete:"未完成回读，请确认扩展已连接并支持测试操作。"
+    };
+    let text="测试不可用，请检查插件版本并重启。";
+    try{
+      const response=await props.check(state.browser,mode);
+      text=results[response.status]||text;
+    }catch(e){}finally{
+      setMessage((mode==="saved"?"已保存。":"")+text);
+      setWorking(false);
+    }
+  };
   const onSave=async function(){
     if(!value||working)return;
     setWorking(true);setMessage("");
     try{
       const result=await props.save(normalizeToken(value),state.browser);
-      if(result&&result.ok){setValue("");setMessage("已保存 "+browserOf(state.browser).label+" Token，正在重连。");await refresh();}
+      if(result&&result.ok){setValue("");setMessage("已保存 "+browserOf(state.browser).label+" Token，正在重连。");await refresh();await testConnection("saved");}
       else setMessage((result&&result.error)||"保存失败");
     }catch(e){
       setMessage("保存失败，请重试或联系管理员");
@@ -89,7 +113,7 @@ function Card(props){
   };
 
   const browser=browserOf(state.browser);
-  const statusText=state.loading?"正在读取状态…":(state.error?state.error:(state.configured?"已保存 Token，连接状态需通过浏览器操作确认":"尚未保存 Token"));
+  const statusText=state.loading?"正在读取状态…":(state.error?state.error:(state.configured?"已保存 Token":"尚未保存 Token"));
   return h("div",{style:STYLE.card},[
     h("p",{key:"intro",style:STYLE.hint},"选择要接管的浏览器，再粘贴该浏览器扩展页里的 Token。Edge 与 Chrome 的 Token 分开保存，切换不会清除另一个。"),
     h("label",{key:"browser",style:STYLE.field},[
@@ -101,13 +125,14 @@ function Card(props){
     ]),
     h("p",{key:"tokens",style:STYLE.hint},"Token 状态：Edge "+(state.edge?"已保存":"未保存")+"；Chrome "+(state.chrome?"已保存":"未保存")),
     h("p",{key:"status",style:state.configured?STYLE.ok:STYLE.hint},"当前 "+browser.label+"："+statusText),
-    h("div",{key:"row",style:STYLE.row},[
+    h("div",{key:"row",style:{...STYLE.row,flexWrap:"wrap"}},[
       h("input",{key:"input",type:"password",style:STYLE.input,value:value,placeholder:"粘贴 "+browser.label+" 扩展 Token",autoComplete:"off",spellCheck:false,disabled:working||!state.writable,onChange:function(e){setValue(e.target.value);},onKeyDown:function(e){if(e.key==="Enter")onSave();}}),
       h("button",{key:"save",type:"button",disabled:working||!value||!state.writable,onClick:onSave},"保存 / 替换"),
+      h("button",{key:"test",type:"button",disabled:working||!state.configured,onClick:function(){return testConnection("manual");}},"测试连接"),
       h("button",{key:"clear",type:"button",disabled:working||!state.configured,onClick:onClear},"清除当前 Token"),
     ]),
     message?h("p",{key:"msg",style:STYLE.hint},message):null,
-    h("p",{key:"switch",style:STYLE.hint},"保存 Token 或切换浏览器后会自动重连，不需要重启 Harness；首次安装或升级插件后需重启一次。同一时间只登记一个浏览器连接，不会自动探测或同时接管两个浏览器。"),
+    h("p",{key:"switch",style:STYLE.hint},"保存 Token 或切换浏览器后会自动重连，不需要重启 Harness；首次安装或升级插件后需重启一次。保存后自动打开临时页做一次本地搜索并关闭，不访问外网。"),
     h("p",{key:"warn",style:STYLE.hint},"Token 保存在本机 DSH 凭据存储，不进插件配置；连接时上游会把 Token 放进所选浏览器的启动参数，本机管理员或 EDR 可见，因此只在受管设备上使用。"),
   ]);
 }
@@ -130,9 +155,12 @@ function Panel(props){
   ]);
 }
 
-const inject=["slots","locale","remote","remote.credentials"];
+const inject=["connection","slots","locale","remote","remote.credentials"];
 function apply(ctx){
   const api={
+    check:async function(browser,mode){
+      return ctx.connection.rpc.call("/api","playwrightme/check",{args:{browser:browser,mode:mode}});
+    },
     readStatus:async function(){
       const response=await ctx.remote.credentials.describe([USE_CHROME_REF,EDGE_REF,CHROME_REF]);
       if(!response||!response.ok)return {ok:false};
@@ -170,6 +198,6 @@ function apply(ctx){
     registerMain();
     registerSidebar();
   }
-  try{globalThis.__playwrightmeConnection={registered:true,version:"0.1.7"};}catch(e){}
+  try{globalThis.__playwrightmeConnection={registered:true,version:"0.1.8"};}catch(e){}
 }
 exports.apply=apply;exports.inject=inject;return module.exports}});

@@ -8,7 +8,9 @@ const { join } = require('node:path');
 
 const host = require('../lib/index.js');
 const failures = [];
+let checks=0;
 async function check(name, fn) {
+  checks++;
   try { await fn(); console.log('ok   ' + name); }
   catch (error) { failures.push(name + ': ' + error.message); console.log('FAIL ' + name + ' :: ' + error.message); }
 }
@@ -110,6 +112,7 @@ function loadClient(options = {}) {
         registrations[definition.name] = { definition, component };
       },
     },
+    connection:options.connection,
     remote: {
       credentials: Object.assign({}, defaultCreds, options.credentials || {}),
     },
@@ -138,6 +141,36 @@ function loadClient(options = {}) {
       assert.deepEqual(h.calls[0].config.args, [cli, '--extension', '--browser', 'msedge']);
       assert.equal(h.calls[0].config.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN, '$' + '{credential:PLAYWRIGHT_MCP_EXTENSION_TOKEN}');
       assert.equal(typeof h.listeners['credentials/reference-updated'], 'function');
+    });
+
+    await check('host: probes active saved token exactly once and never probes clear', async()=>{
+      let saved=true, runs=0, tool;
+      const h=makeHostContext(async ref=>ref===host.EDGE_TOKEN_REF && saved?{value:'fake-secret'}:undefined);
+      h.ctx.tools={guard(){},get:()=>tool};
+      const policy=require('../lib/policy');
+      const prior=policy.remote;
+      let handler;
+      policy.remote=async(_,rpc)=>{handler=rpc;};
+      try {
+        await withRuntime(runtimeFile,()=>host.apply(h.ctx));
+        const original=h.ctx.mcpManager.register;
+        h.ctx.mcpManager.register=(...args)=>{
+          tool={execute:async({code})=>{
+            runs++;
+            assert(!code.includes('fake-secret'));
+            const marker=code.match(/"([a-f0-9]{32})"/)[1];
+            return {content:[{text:'### Result\n"found-'+marker+'"'}]};
+          }};
+          return original(...args);
+        };
+        h.listeners['credentials/reference-updated'](host.EDGE_TOKEN_REF);
+        assert.equal(await handler('msedge','saved'),'passed');
+        assert.equal(runs,1);
+        saved=false;
+        h.listeners['credentials/reference-updated'](host.EDGE_TOKEN_REF);
+        assert.equal(await handler('msedge','saved'),'credentials');
+        assert.equal(runs,1);
+      } finally {policy.remote=prior;}
     });
 
     await check('host: Chrome marker selects Chrome and its own token reference', async () => {
@@ -200,7 +233,7 @@ function loadClient(options = {}) {
     await check('client: AC-07 registers left sidebar launcher and main panel with matching key', async () => {
       const { mod, registrations, injectedSlots, effectLabels, render, calls } = loadClient();
       assert.equal(typeof mod.apply, 'function');
-      assert.deepEqual(mod.inject, ['slots', 'locale', 'remote', 'remote.credentials']);
+      assert.deepEqual(mod.inject, ['connection', 'slots', 'locale', 'remote', 'remote.credentials']);
       assert.deepEqual(injectedSlots, ['main', 'sidebar.panellist']);
       assert.equal(effectLabels.length, 2);
 
@@ -330,6 +363,30 @@ function loadClient(options = {}) {
       }
     });
 
+    await check('client: automatic and manual probes preserve saved state and release UI',async()=>{
+      const modes=[];
+      const ui=loadClient({
+        initialStates:[{loading:false,browser:'msedge',configured:true,writable:true,edge:true,chrome:false,canSwitch:true,error:''},'synthetic',false,''],
+        connection:{rpc:{call:async(path,method,{args})=>{
+          assert.equal(method,'playwrightme/check');
+          assert.deepEqual(Object.keys(args),['browser','mode']);
+          modes.push(args.mode);
+          return {status:'timeout'};
+        }}}
+      });
+      const card=ui.render(ui.registrations.main.component());
+      function button(node,text){
+        if (!node || typeof node!=='object') return;
+        if (node.type==='button' && node.children===text) return node;
+        if (Array.isArray(node.children)) return node.children.map(child=>button(child,text)).find(Boolean);
+      }
+      await button(card,'保存 / 替换').props.onClick();
+      assert.match(ui.messageHistory.at(-1),/已保存.*超时/);
+      await button(card,'测试连接').props.onClick();
+      assert.deepEqual(modes,['saved','manual']);
+      assert.equal(ui.workingHistory.at(-1),false);
+    });
+
     await check('client: AC-06 IPC rejection releases working lock', async () => {
       function findBtn(node, text) {
         if (!node || typeof node !== 'object') return undefined;
@@ -357,5 +414,5 @@ function loadClient(options = {}) {
   }
 
   if (failures.length) { console.log('SMOKE FAIL'); process.exit(1); }
-  console.log('SMOKE PASS (12 checks)');
+  console.log('SMOKE PASS ('+checks+' checks)');
 })();

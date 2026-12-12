@@ -1,7 +1,7 @@
 {
   "name": "@local/playwrightme-connection",
-  "version": "0.1.7",
-  "description": "Playwright browser connection for DeepSeek Harness: registers the extension-mode MCP server for Edge or Chrome and a sidebar panel for per-browser tokens.",
+  "version": "0.1.8",
+  "description": "连接已登录的 Edge 或 Chrome，验证业务流程、查询网页数据和测试功能。操作可能修改真实数据，写入前按对话和网站确认。",
   "license": "UNLICENSED",
   "exports": {
     ".": "./lib/index.js",

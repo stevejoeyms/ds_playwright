@@ -17,7 +17,7 @@ const BROWSERS = {
 };
 
 exports.name = '@local/playwrightme-connection';
-exports.inject = ['mcpManager', 'credentials'];
+exports.inject = ['mcpManager', 'credentials', 'tools'];
 
 function readRuntime(env) {
   const candidates = [
@@ -52,7 +52,7 @@ async function readBrowser(ctx) {
     return hit && typeof hit.value === 'string' && hit.value.trim() !== '' ? 'chrome' : 'msedge';
   } catch (error) {
     ctx.logger?.warn?.('playwrightme: could not read the browser choice: %s',
-      error && error.message ? error.message : String(error));
+      'unavailable');
     return 'msedge';
   }
 }
@@ -73,29 +73,41 @@ function serverConfig(runtime, browser) {
 }
 
 exports.apply = function apply(ctx) {
+  let disposed=false;
+  let currentBrowser;
+  let chain=Promise.resolve();
+  const {install,remote}=require('./policy');
+  const policy=ctx.tools?.guard && install(ctx);
   const runtime = readRuntime(process.env);
+  const rpc=policy && remote(ctx,async(browser,mode)=>{
+    if (!runtime) return 'runtime';
+    await chain;
+    if (disposed || browser!==currentBrowser) return 'stale';
+    if (!(await ctx.credentials.resolve(BROWSERS[browser].tokenRef))?.value) return 'credentials';
+    if (mode==='status') return policy.probe.status;
+    if (mode==='saved' && policy.probe.status!=='idle') return policy.probe.pending || policy.probe.status;
+    return policy.test();
+  }).catch(()=>ctx.logger?.warn?.('playwrightme: connection check UI unavailable'));
   if (!runtime) {
     ctx.logger?.warn?.('playwrightme: runtime unavailable. Check node and cli files in playwrightme.json or set PLAYWRIGHTME_RUNTIME, then restart DSH.');
-    return;
+    return rpc;
   }
   if (typeof ctx.mcpManager?.register !== 'function') {
     ctx.logger?.warn?.('playwrightme: mcp-manager is not mounted; the browser connection stays unregistered.');
     return;
   }
 
-  let disposed = false;
-  let currentBrowser;
   let disposeServer;
-  let chain = Promise.resolve();
 
   function warn(message, error) {
     ctx.logger?.warn?.('playwrightme: %s: %s', message,
-      error && error.message ? error.message : String(error));
+      'unavailable');
   }
 
   function mount(browser, force = false) {
     const next = normalizeBrowser(browser);
     if (disposed || (!force && next === currentBrowser)) return;
+    policy?.reset();
     if (typeof disposeServer === 'function') {
       try { disposeServer(); } catch (error) { warn('could not unregister the previous server', error); }
       disposeServer = undefined;
@@ -130,6 +142,9 @@ exports.apply = function apply(ctx) {
       const expectedRef = BROWSERS[browser].tokenRef;
       if (ref === expectedRef || !currentBrowser) {
         mount(browser, true);
+        if (policy && currentBrowser===browser && (await ctx.credentials.resolve(expectedRef))?.value) {
+          void policy.test();
+        }
       }
     }).catch((error) => warn('token update refresh failed', error));
   }
@@ -137,6 +152,7 @@ exports.apply = function apply(ctx) {
   const ready = refresh(false);
   ctx.effect(() => () => {
     disposed = true;
+    policy?.reset();
     if (typeof disposeServer === 'function') {
       try { disposeServer(); } catch (error) { warn('could not unregister the server during disposal', error); }
       disposeServer = undefined;
@@ -145,7 +161,7 @@ exports.apply = function apply(ctx) {
   ctx.effect(() => ctx.on('credentials/reference-updated', (ref) => {
     handleCredentialUpdate(ref);
   }), 'playwrightme: browser choice updates');
-  return ready;
+  return Promise.all([ready,rpc]);
 };
 
 exports.serverConfig = serverConfig;

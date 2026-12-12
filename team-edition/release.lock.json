@@ -20,9 +20,9 @@
     },
     {
       "id": "plugin",
-      "path": "playwrightme-connection/plugin/local-playwrightme-connection-0.1.7.tgz",
-      "sha256": "702b995f1775d655f4cc92be18c32db19b9b54dc5b8ac64c919076bfb9f54e80",
-      "version": "0.1.7",
+      "path": "playwrightme-connection/plugin/local-playwrightme-connection-0.1.8.tgz",
+      "sha256": "073aaf106d1b02ba114c5c57aae59bfe28d21d6da3ebe244a4e6b54a0aa22fad",
+      "version": "0.1.8",
       "package": "@local/playwrightme-connection",
       "provenance": "locally built from reviewed workspace source"
     }

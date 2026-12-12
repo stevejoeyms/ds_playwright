@@ -36,7 +36,7 @@ def collect_skill_assets(here: Path):
                 raise ValueError(f'Invalid archive filename: {arc_file}')
             pack_items.append((ref, arc_file, ref_hash))
             refs_meta.append({'file': arc_file, 'target': ref.name, 'sha256': ref_hash})
-    meta = {'id': 'skill', 'version': '1.1.0', 'file': 'team-browser-workflow.md', 'sha256': skill_hash}
+    meta = {'id': 'skill', 'version': '1.2.0', 'file': 'team-browser-workflow.md', 'sha256': skill_hash}
     if refs_meta:
         meta['references'] = refs_meta
     return pack_items, meta
@@ -55,7 +55,7 @@ def main():
         elif row['id'] == 'plugin':
             with tarfile.open(src) as t:
                 files = {x.name for x in t if x.isfile()}
-                if files != {'package/package.json', 'package/cordis.patch.yml', 'package/lib/index.js', 'package/lib/client.js'}:
+                if files != {'package/package.json', 'package/cordis.patch.yml', 'package/lib/index.js', 'package/lib/client.js', 'package/lib/controls.js', 'package/lib/policy.js'}:
                     raise ValueError('Unexpected plugin contents')
                 pkg = json.load(t.extractfile('package/package.json'))
                 if (pkg['name'], pkg['version'], pkg['dsh']['bundle']['patch']) != (row['package'], row['version'], './cordis.patch.yml') or pkg.get('dependencies') or pkg.get('optionalDependencies') or pkg.get('scripts'):

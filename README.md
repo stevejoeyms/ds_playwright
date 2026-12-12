@@ -1,10 +1,19 @@
-# DSH Playwright 归档
+# Playwright 浏览器助手
+
+复用已登录的 Edge 或 Chrome，核验业务流程、执行批量功能测试、从网页报表和数据库控制台查询数据。
+
+**操作可能直接修改真实业务数据。** 普通浏览和可识别的只读查询无需写入授权。首次常规写入按完整主机名选择仅本次、本对话或拒绝。对话授权覆盖同主机全部路径和端口，无法区分账号。删除、外发和脚本等需单独核实。拒绝或超时后禁止自动重放。
+
+保存 Token → 测试临时标签输入和点击 → 回读结果并关闭 → 业务操作前核对目标与授权
+
+侧栏也可手动测试。测试不访问外网，不证明业务系统已登录。宿主策略仅覆盖插件已挂载时的两组 DSH 浏览器 MCP 工具。页面脚本可能改变提交目标，无法保证识别所有自动保存和跨站请求。勿把普通查询权限当作客户隐私授权。优先选择聚合字段，防止截图、下载、日志和对话暴露明细。
+
 
 这是 Windows x64 / DeepSeek Harness Desktop 0.2.2-rc.5 的源码和构建记录，不是已验收的离线发布版。
 
 - [团队版部署与升级](team-edition/README.md)：单 ZIP 试装方案。官方 EXE 的签名与归档完整性已验证；未签名的 PowerShell 入口被本机策略拦截，尚待 IT 签名和内网目标机验收。
 - [Playwright 运行时](intranet-browser/README.md)：固定 Node 和 Playwright MCP 版本；隔离 Edge 启动器独立，不由团队版默认登记。
-- [DSH 插件](playwrightme-connection/plugin/package.json)：0.1.7，左侧栏「浏览器连接」面板，Edge/Chrome 分开保存凭据。测试：`node playwrightme-connection/plugin/test/smoke.cjs`。
+- [DSH 插件](playwrightme-connection/plugin/package.json)：0.1.8，左侧栏「浏览器连接」面板，Edge/Chrome 分开保存凭据。测试：`node playwrightme-connection/plugin/test/smoke.cjs`。
 
 ## Edge 首次设置
 
@@ -16,6 +25,6 @@
 
 ### Browser connection runtime
 
-`@local/playwrightme-connection` 0.1.7 registers the browser MCP server only when it can read a runtime descriptor. Set `PLAYWRIGHTME_RUNTIME` to a JSON descriptor, or place `playwrightme.json` under `%DSH_HOME%` / `%USERPROFILE%\\.dsh`. The descriptor accepts absolute `node` and `cli` paths, or paths relative to the descriptor file, for example `{"node":"runtime/node/node.exe","cli":"runtime/vendor/node_modules/@playwright/mcp/cli.js"}`. On Windows, `playwrightme-connection/setup-connection.ps1` writes the descriptor from an extracted browser runtime. If the runtime is moved, relative descriptors remain valid when the descriptor moves with it; absolute descriptors need regeneration.
+`@local/playwrightme-connection` 0.1.8 registers the browser MCP server only when it can read a runtime descriptor. Set `PLAYWRIGHTME_RUNTIME` to a JSON descriptor, or place `playwrightme.json` under `%DSH_HOME%` / `%USERPROFILE%\\.dsh`. The descriptor accepts absolute `node` and `cli` paths, or paths relative to the descriptor file, for example `{"node":"runtime/node/node.exe","cli":"runtime/vendor/node_modules/@playwright/mcp/cli.js"}`. On Windows, `playwrightme-connection/setup-connection.ps1` writes the descriptor from an extracted browser runtime. If the runtime is moved, relative descriptors remain valid when the descriptor moves with it; absolute descriptors need regeneration.
 
 The sidebar stores the extension token locally as a credential. A registered MCP server means only that the runtime was configured and launched by DSH; it does not confirm an Edge/Chrome extension connection or intranet SSO. Real browser and SSO behavior remains target-machine validation.
