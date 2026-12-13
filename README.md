@@ -1,34 +1,50 @@
 # Playwright 浏览器助手
 
-复用已登录的 Edge 或 Chrome，核验业务流程、执行批量功能测试、从网页报表和数据库控制台查询数据。
+让 DeepSeek Harness（DSH）直接复用你**已经登录好的 Edge 或 Chrome**，用来核对业务流程、做网页批量测试、或者从网页报表/控制台里取数。
 
-**操作可能直接修改真实业务数据。** 普通浏览和可识别的只读查询无需写入授权。首次常规写入按完整主机名选择仅本次、本对话或拒绝。对话授权覆盖同主机全部路径和端口，无法区分账号。删除、外发和脚本等需单独核实。拒绝或超时后禁止自动重放。
+> ⚠️ **注意**：操作会直接作用在真实浏览器和业务系统上。普通浏览和只读查询可直接执行；首次写入（提交/修改）会按域名弹窗让你选择「仅本次 / 本对话 / 拒绝」。
 
-保存 Token → 测试临时标签输入和点击 → 回读结果并关闭 → 业务操作前核对目标与授权
+---
 
-侧栏也可手动测试。测试不访问外网，不证明业务系统已登录。宿主策略仅覆盖插件已挂载时的两组 DSH 浏览器 MCP 工具。页面脚本可能改变提交目标，无法保证识别所有自动保存和跨站请求。勿把普通查询权限当作客户隐私授权。优先选择聚合字段，防止截图、下载、日志和对话暴露明细。
+## 快速上手（Edge 首次配置）
 
+只需配置一次，后续工作配置和凭据不变即可直接使用：
 
-这是 Windows x64 / DeepSeek Harness Desktop 0.2.2-rc.5 的源码和构建记录，不是已验收的离线发布版。
+1. **加载扩展**：在目标工作配置的 Edge 地址栏打开 `edge://extensions`，点击「加载解压缩的扩展」，选择 IT 批准的扩展目录（直接包含 `manifest.json`，之后不要移动该目录）。
+2. **复制并保存 Token**：在浏览器扩展里点击复制 Token，回到 DSH 左侧栏「**浏览器连接**」，选择 Edge 粘贴保存即可。
+3. **开始使用**：在对话中直接让助手读取当前页面或执行核验任务（侧栏也支持手动连通性测试）。
 
-- [团队版部署与升级](team-edition/README.md)：单 ZIP 试装方案。官方 EXE 的签名与归档完整性已验证；未签名的 PowerShell 入口被本机策略拦截，尚待 IT 签名和内网目标机验收。
-- [Playwright 运行时](intranet-browser/README.md)：固定 Node 和 Playwright MCP 版本；隔离 Edge 启动器独立，不由团队版默认登记。
-- [DSH 插件](playwrightme-connection/plugin/package.json)：0.1.8，左侧栏「浏览器连接」面板，Edge/Chrome 分开保存凭据。测试：`node playwrightme-connection/plugin/test/smoke.cjs`。
+---
 
-## Edge 首次设置
+## 运行时与配置说明（Windows / DSH）
 
-在要使用的工作配置打开 `edge://extensions`，选择「加载解压缩的扩展」，选 IT 批准的、直接包含 `manifest.json` 的目录；之后保留目录不移动。公司策略不允许时交 IT。然后在扩展里点复制，到 DSH 左侧栏「浏览器连接」选择 Edge，粘贴保存一次。不要提交或分享 Token。同一工作配置、凭据不变时日常无需重复设置。
+`@local/playwrightme-connection`（`0.1.8`）需要读取运行时描述文件才会挂载浏览器 MCP 服务：
 
-## 归档范围
+- **配置方式**：设置环境变量 `PLAYWRIGHTME_RUNTIME` 指向 JSON 描述文件，或在 `%DSH_HOME%` / `%USERPROFILE%\.dsh` 下放置 `playwrightme.json`。
+- **描述文件格式**（支持绝对路径或相对描述文件的路径）：
+  ```json
+  {
+    "node": "runtime/node/node.exe",
+    "cli": "runtime/vendor/node_modules/@playwright/mcp/cli.js"
+  }
+  ```
+- Windows 上可通过 `playwrightme-connection/setup-connection.ps1` 自动生成该配置。
+- 侧栏保存的 Token 仅用于连接本地扩展，**不等同于**已登录内网业务系统或通过 SSO。
 
-这里只保留源码、说明、固定来源和校验记录；不含原版安装器、构建二进制、扩展副本、个人配置或凭据。团队版构建需按 [锁定清单](team-edition/release.lock.json) 准备对应输入；本地试装 ZIP 的 SHA-256 为 `ce846321f0dbb0d75ccb3195bc1535b7b77a143f503ab4efd876b45480630b6b`。工具包及脚本不得用于绕过组织安全策略。
+---
 
-### Browser connection runtime
+## 测试与仓库说明
 
-`@local/playwrightme-connection` 0.1.8 registers the browser MCP server only when it can read a runtime descriptor. Set `PLAYWRIGHTME_RUNTIME` to a JSON descriptor, or place `playwrightme.json` under `%DSH_HOME%` / `%USERPROFILE%\\.dsh`. The descriptor accepts absolute `node` and `cli` paths, or paths relative to the descriptor file, for example `{"node":"runtime/node/node.exe","cli":"runtime/vendor/node_modules/@playwright/mcp/cli.js"}`. On Windows, `playwrightme-connection/setup-connection.ps1` writes the descriptor from an extracted browser runtime. If the runtime is moved, relative descriptors remain valid when the descriptor moves with it; absolute descriptors need regeneration.
+本仓库只保留源码、配置说明与校验记录，不包含原版安装器、二进制依赖或个人凭据。
 
-The sidebar stores the extension token locally as a credential. A registered MCP server means only that the runtime was configured and launched by DSH; it does not confirm an Edge/Chrome extension connection or intranet SSO. Real browser and SSO behavior remains target-machine validation.
+```bash
+# 插件冒烟测试
+node playwrightme-connection/plugin/test/smoke.cjs
+```
 
-## 测试与验收
-
-[对话授权与真实浏览器连接 E2E 用例、运行命令和待验项](E2E.md)
+| 相关内容 | 查看 |
+| --- | --- |
+| 团队版单 ZIP 部署与升级 | [团队版部署说明](team-edition/README.md) |
+| Playwright 固定运行时说明 | [Playwright 运行时](intranet-browser/README.md) |
+| 团队版构建锁定清单 | [release.lock.json](team-edition/release.lock.json) |
+| 对话授权与浏览器连接 E2E | [E2E 用例与待验项](E2E.md) |
