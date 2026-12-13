@@ -1,11 +1,12 @@
 {
   "name": "@local/playwrightme-connection",
-  "version": "0.1.8",
-  "description": "连接已登录的 Edge 或 Chrome，验证业务流程、查询网页数据和测试功能。操作可能修改真实数据，写入前按对话和网站确认。",
+  "version": "0.1.11",
+  "description": "复用已登录的 Edge 或 Chrome 标签页，验证业务流程、测试网页功能或从报表/控制台取数。写入操作前按对话与网站弹窗确认。",
   "license": "UNLICENSED",
   "exports": {
     ".": "./lib/index.js",
-    "./client": "./lib/client.js"
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json"
   },
   "dsh": {
     "bundle": {
@@ -20,10 +21,12 @@
     }
   },
   "files": [
+    "client.js",
     "lib",
+    "locale",
     "cordis.patch.yml"
   ],
   "engines": {
-    "dsh": ">=0.2.2-rc.5 <0.3.0"
+    "dsh": ">=0.2.2-rc.5 <0.3.0 || >=0.3.0-rc.1"
   }
 }

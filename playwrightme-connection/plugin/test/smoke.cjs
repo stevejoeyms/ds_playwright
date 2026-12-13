@@ -86,7 +86,7 @@ function loadClient(options = {}) {
       return react;
     });
   } } };
-  const source = fs.readFileSync(join(__dirname, '../lib/client.js'), 'utf8');
+  const source = fs.readFileSync(join(__dirname, '../client.js'), 'utf8');
   new Function('window', 'require', source)(window, () => react);
   const mod = window.__loaded;
   const calls = [];
@@ -408,6 +408,73 @@ function loadClient(options = {}) {
       await saveBtn.props.onClick();
       assert.deepEqual(workingHistory, [true, false], 'working lock must be released on rejection');
       assert.ok(messageHistory.some((m) => m && m.includes('失败')), 'failure message shown');
+    });
+
+    await check('client: AC-12 strict RPC envelope unwrapping rejects malformed or failed envelopes', async () => {
+      function findBtn(node, text) {
+        if (!node || typeof node !== 'object') return undefined;
+        if (node.type === 'button' && node.children === text) return node;
+        for (const child of Array.isArray(node.children) ? node.children : []) {
+          const hit = findBtn(child, text);
+          if (hit) return hit;
+        }
+        return undefined;
+      }
+      const responses = [
+        { ok: true, value: { status: 'passed' } },
+        { ok: false, value: { status: 'passed' } },
+        { ok: true, value: {}, status: 'passed' },
+        { status: 'unavailable' },
+        { status: 'custom_unknown' },
+      ];
+      let idx = 0;
+      const ui = loadClient({
+        initialStates: [{ loading: false, browser: 'msedge', configured: true, writable: true, edge: true, chrome: false, canSwitch: true, error: '' }, '', false, ''],
+        connection: { rpc: { call: async () => responses[idx++] } },
+      });
+      const testBtn = findBtn(ui.render(ui.registrations.main.component()), '测试连接');
+      await testBtn.props.onClick();
+      assert.match(ui.messageHistory.at(-1), /连接通过/);
+      for (let i = 1; i < responses.length; i++) {
+        await testBtn.props.onClick();
+        const msg = ui.messageHistory.at(-1);
+        assert.doesNotMatch(msg, /连接通过/, 'non-passing response #' + i + ' must not show passed');
+        assert.match(msg, /测试不可用/, 'non-passing response #' + i + ' must show unavailable');
+      }
+    });
+
+    await check('client: AC-13 minimalist UI copy, T2 security notice, SSOT manifest and locale metadata', async () => {
+      function collectText(node, out = []) {
+        if (typeof node === 'string') { out.push(node); return out; }
+        if (!node || typeof node !== 'object') return out;
+        for (const child of Array.isArray(node.children) ? node.children : [node.children]) collectText(child, out);
+        return out;
+      }
+      const ui = loadClient({
+        initialStates: [{ loading: false, browser: 'msedge', configured: true, writable: true, edge: true, chrome: false, canSwitch: true, error: '' }, '', false, ''],
+      });
+      const rendered = collectText(ui.render(ui.registrations.main.component())).join('\n');
+      assert.doesNotMatch(rendered, /重启 Harness|首次安装或升级|本地搜索并关闭/);
+      assert.match(rendered, /Edge 已保存 · Chrome 未保存/);
+      assert.match(rendered, /DSH 凭据存储/);
+      assert.match(rendered, /启动参数/);
+      assert.match(rendered, /EDR/);
+      assert.match(rendered, /受管设备/);
+
+      const pluginRoot = join(__dirname, '..');
+      assert.equal(fs.existsSync(join(pluginRoot, 'client.js')), true, 'package-root client.js exists');
+      assert.equal(fs.existsSync(join(pluginRoot, 'lib', 'client.js')), false, 'duplicate lib/client.js removed');
+      const pkg = JSON.parse(fs.readFileSync(join(pluginRoot, 'package.json'), 'utf8'));
+      assert.equal(pkg.exports['./client'], './client.js');
+      assert.equal(pkg.exports['./locale/*.json'], './locale/*.json');
+      assert.ok(pkg.files.includes('client.js') && pkg.files.includes('locale'));
+      assert.match(pkg.engines.dsh, /0\.2\.2-rc\.5/);
+      assert.match(pkg.engines.dsh, /0\.3\.0-rc\.1/);
+      for (const lang of ['zh', 'en']) {
+        const locale = JSON.parse(fs.readFileSync(join(pluginRoot, 'locale', lang + '.json'), 'utf8'));
+        assert.ok(locale.meta?.title?.trim(), lang + ' meta.title non-empty');
+        assert.ok(locale.meta?.description?.trim(), lang + ' meta.description non-empty');
+      }
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });

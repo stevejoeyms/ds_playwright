@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Playwright Browser Assistant",
+    "description": "Reuse your signed-in Edge or Chrome tabs to verify workflows, test web features, or read page data. Write actions require per-conversation and per-site approval."
+  }
+}

@@ -1,6 +1,8 @@
 """Unit checks for team-edition skill + references packaging and legacy leakage guard."""
 import hashlib
+import json
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -51,6 +53,28 @@ class TestTeamSkillPack(unittest.TestCase):
             (refs / 'null.md').write_bytes(b'abc\x00def')
             with self.assertRaises(ValueError):
                 build.collect_skill_assets(root)
+
+    def test_plugin_tarball_matches_build_contract(self):
+        lock = json.loads((TEAM_DIR / 'release.lock.json').read_text(encoding='utf-8'))
+        plugin_row = next(row for row in lock['components'] if row['id'] == 'plugin')
+        tgz = TEAM_DIR.parent / plugin_row['path']
+        self.assertEqual(build.digest(tgz).hex(), plugin_row['sha256'])
+        with tarfile.open(tgz) as archive:
+            files = {entry.name for entry in archive if entry.isfile()}
+            self.assertEqual(files, {
+                'package/package.json',
+                'package/cordis.patch.yml',
+                'package/client.js',
+                'package/lib/index.js',
+                'package/lib/controls.js',
+                'package/lib/policy.js',
+                'package/locale/en.json',
+                'package/locale/zh.json',
+            })
+            manifest = json.load(archive.extractfile('package/package.json'))
+            self.assertEqual(manifest['version'], plugin_row['version'])
+            self.assertEqual(manifest['exports']['./client'], './client.js')
+            self.assertEqual(manifest['exports']['./locale/*.json'], './locale/*.json')
 
 
 if __name__ == '__main__':

@@ -11,6 +11,24 @@ const extension='mcp__playwright_me__browser_run_code_unsafe';
 const deny={kind:'deny',reason:'浏览器操作未获许可或目标已变化。请重新核对，禁止自动重试。'};
 const descriptions={write:'增删改',delete:'删除或清空',send:'发送或发布',script:'执行脚本（可能访问其他站点和本机）',navigation:'可能改变数据的跳转',unknown:'副作用或目标无法确定的操作'};
 
+let warnedMissingPrincipal=false;
+// DSH 0.3 exposes the caller as invocation.peer.principal; older hosts put it on invocation.
+function ownerOf(invocation){
+  if (!invocation || typeof invocation!=='object') return undefined;
+  if (invocation.peer && typeof invocation.peer==='object' && 'principal' in invocation.peer) {
+    return invocation.peer.principal;
+  }
+  if ('principal' in invocation) return invocation.principal;
+  if (!warnedMissingPrincipal) {
+    warnedMissingPrincipal=true;
+    console.warn('[playwrightme-connection] check invocation is missing caller principal');
+  }
+  return undefined;
+}
+function isOwner(invocation){
+  return ownerOf(invocation)?.kind==='owner';
+}
+
 async function ask(ctx,exec,info,ordinary) {
   const id=randomUUID();
   const intent={kind:'approval',approve:'仅允许本次',reject:'拒绝'};
@@ -104,7 +122,7 @@ async function remote(ctx,handler) {
       for (const init of initializers) init.call(this);
     }
     async check(browser,mode,signal) {
-      if (this.ctx.invocation?.principal?.kind!=='owner' || signal?.aborted ||
+      if (!isOwner(this.ctx.invocation) || signal?.aborted ||
         !['chrome','msedge'].includes(browser) || !['manual','saved','status'].includes(mode)) return {status:'unavailable'};
       return {status:await handler(browser,mode)};
     }
@@ -112,4 +130,4 @@ async function remote(ctx,handler) {
   Remote(ConnectionCheck.prototype.check,{kind:'method',name:'check',static:false,private:false,addInitializer:init=>initializers.push(init)});
   await ctx.plugin(ConnectionCheck).await();
 }
-module.exports={install,remote};
+module.exports={install,remote,ownerOf,isOwner};

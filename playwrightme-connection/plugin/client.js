@@ -7,7 +7,7 @@ const USE_CHROME_REF="PLAYWRIGHTME_USE_CHROME";
 const BROWSERS={msedge:{label:"Microsoft Edge",ref:EDGE_REF},chrome:{label:"Google Chrome",ref:CHROME_REF}};
 const PANEL_ID="playwrightme";
 const PANEL_TITLE="浏览器连接";
-const PANEL_SUBTITLE="为已登录的 Edge 或 Chrome 保存 Playwright 扩展 Token，让 Harness 接管当前浏览器标签页。";
+const PANEL_SUBTITLE="连接已登录的 Edge 或 Chrome，供 Harness 复用当前浏览器标签页。";
 const STYLE={page:{padding:"28px 32px",height:"100%",overflowY:"auto",boxSizing:"border-box"},header:{marginBottom:"18px"},title:{margin:"0 0 6px 0",fontSize:"18px",fontWeight:600},subtitle:{margin:0,opacity:0.72,fontSize:"13px",lineHeight:1.5},card:{display:"flex",flexDirection:"column",gap:"12px",maxWidth:"560px"},field:{display:"flex",flexDirection:"column",gap:"6px"},label:{fontSize:"12px",fontWeight:500},select:{padding:"6px 8px",maxWidth:"260px"},row:{display:"flex",gap:"8px",alignItems:"center"},input:{flex:"1",padding:"6px 8px"},hint:{opacity:0.72,fontSize:"12px",lineHeight:1.5},bad:{color:"#b42318"},ok:{color:"#067647"}};
 
 function normalizeToken(text){
@@ -16,6 +16,15 @@ function normalizeToken(text){
   if(out.indexOf("PLAYWRIGHT_MCP_EXTENSION_TOKEN")===0){var eq=out.indexOf("=");if(eq>0)out=out.slice(eq+1).trim();}
   if(out.length>1){var first=out.charAt(0),last=out.charAt(out.length-1);if((first==='"'&&last==='"')||(first==="'"&&last==="'"))out=out.slice(1,-1).trim();}
   return out;
+}
+
+function extractStatus(response){
+  if(!response||typeof response!=="object")return undefined;
+  if("ok" in response||"value" in response){
+    if(response.ok===false)return "unavailable";
+    return response.value&&typeof response.value==="object"?response.value.status:undefined;
+  }
+  return response.status;
 }
 
 function browserOf(value){return value==="chrome"?BROWSERS.chrome:BROWSERS.msedge;}
@@ -54,7 +63,7 @@ function Card(props){
       passed:"连接通过。业务系统登录状态需另行确认。",
       credentials:"连接凭据被拒绝，请核对当前浏览器的 Token。",
       extension:"扩展未响应，请确认已安装并启用。",
-      runtime:"运行环境缺失，请检查安装后重启。",
+      runtime:"运行环境缺失，请检查插件安装或联系管理员。",
       busy:"浏览器正在使用，请稍后测试。",
       cleanup:"测试页未能关闭，请手动关闭 DSH 连接测试页。",
       restricted:"测试页操作受限，请检查浏览器策略。",
@@ -62,10 +71,11 @@ function Card(props){
       timeout:"连接超时，请检查扩展及测试页是否已关闭。",
       incomplete:"未完成回读，请确认扩展已连接并支持测试操作。"
     };
-    let text="测试不可用，请检查插件版本并重启。";
+    let text="测试不可用（unknown），请检查配置或重试。";
     try{
       const response=await props.check(state.browser,mode);
-      text=results[response.status]||text;
+      const nextStatus=extractStatus(response);
+      text=results[nextStatus]||("测试不可用（"+(nextStatus||"unknown")+"），请检查配置或重试。");
     }catch(e){}finally{
       setMessage((mode==="saved"?"已保存。":"")+text);
       setWorking(false);
@@ -115,7 +125,6 @@ function Card(props){
   const browser=browserOf(state.browser);
   const statusText=state.loading?"正在读取状态…":(state.error?state.error:(state.configured?"已保存 Token":"尚未保存 Token"));
   return h("div",{style:STYLE.card},[
-    h("p",{key:"intro",style:STYLE.hint},"选择要接管的浏览器，再粘贴该浏览器扩展页里的 Token。Edge 与 Chrome 的 Token 分开保存，切换不会清除另一个。"),
     h("label",{key:"browser",style:STYLE.field},[
       h("span",{key:"name",style:STYLE.label},"浏览器"),
       h("select",{key:"select",style:STYLE.select,value:state.browser,disabled:working||state.loading||!state.canSwitch,onChange:onBrowser},[
@@ -123,17 +132,15 @@ function Card(props){
         h("option",{key:"chrome",value:"chrome"},"Google Chrome"),
       ]),
     ]),
-    h("p",{key:"tokens",style:STYLE.hint},"Token 状态：Edge "+(state.edge?"已保存":"未保存")+"；Chrome "+(state.chrome?"已保存":"未保存")),
-    h("p",{key:"status",style:state.configured?STYLE.ok:STYLE.hint},"当前 "+browser.label+"："+statusText),
+    h("p",{key:"status",style:state.configured?STYLE.ok:STYLE.hint},"当前 "+browser.label+"："+statusText+"（Edge "+(state.edge?"已保存":"未保存")+" · Chrome "+(state.chrome?"已保存":"未保存")+"）"),
     h("div",{key:"row",style:{...STYLE.row,flexWrap:"wrap"}},[
       h("input",{key:"input",type:"password",style:STYLE.input,value:value,placeholder:"粘贴 "+browser.label+" 扩展 Token",autoComplete:"off",spellCheck:false,disabled:working||!state.writable,onChange:function(e){setValue(e.target.value);},onKeyDown:function(e){if(e.key==="Enter")onSave();}}),
       h("button",{key:"save",type:"button",disabled:working||!value||!state.writable,onClick:onSave},"保存 / 替换"),
       h("button",{key:"test",type:"button",disabled:working||!state.configured,onClick:function(){return testConnection("manual");}},"测试连接"),
-      h("button",{key:"clear",type:"button",disabled:working||!state.configured,onClick:onClear},"清除当前 Token"),
+      h("button",{key:"clear",type:"button",disabled:working||!state.configured,onClick:onClear},"清除"),
     ]),
     message?h("p",{key:"msg",style:STYLE.hint},message):null,
-    h("p",{key:"switch",style:STYLE.hint},"保存 Token 或切换浏览器后会自动重连，不需要重启 Harness；首次安装或升级插件后需重启一次。保存后自动打开临时页做一次本地搜索并关闭，不访问外网。"),
-    h("p",{key:"warn",style:STYLE.hint},"Token 保存在本机 DSH 凭据存储，不进插件配置；连接时上游会把 Token 放进所选浏览器的启动参数，本机管理员或 EDR 可见，因此只在受管设备上使用。"),
+    h("p",{key:"warn",style:STYLE.hint},"Token 仅保存在本机 DSH 凭据存储中（Edge 与 Chrome 各自独立）；连接时将随所选浏览器启动参数传递，本机管理员或 EDR 可见，请在受管设备上使用。"),
   ]);
 }
 
@@ -198,6 +205,6 @@ function apply(ctx){
     registerMain();
     registerSidebar();
   }
-  try{globalThis.__playwrightmeConnection={registered:true,version:"0.1.8"};}catch(e){}
+  try{globalThis.__playwrightmeConnection={registered:true,version:"0.1.11"};}catch(e){}
 }
 exports.apply=apply;exports.inject=inject;return module.exports}});
