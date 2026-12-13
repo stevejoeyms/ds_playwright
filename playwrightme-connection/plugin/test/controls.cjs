@@ -156,3 +156,21 @@ test('cancelled write cannot leave a conversation grant after reinspection', asy
   assert.equal(await consent.authorize(chat,inspect,async()=> '本对话允许',controller.signal),false);
   assert.equal(await consent.authorize(chat,()=>target(),async()=> '拒绝'),false);
 });
+
+test('a rejected precheck needs no result event, and admission is single-use',async()=>{
+  const listeners={};
+  let guard;
+  const ctx={on:(key,f)=>{listeners[key]=f;},tools:{guard:f=>{guard=f;},get:()=>undefined}};
+  require('../lib/policy').install(ctx);
+  const make=()=>({token:Symbol(),name:'mcp__playwright_me__browser_snapshot',arguments:{},signal:new AbortController().signal});
+  const enter=listeners['tools/pre-execute'];
+  const allow=async()=>({kind:'allow'});
+  assert.equal((await enter(make(),async()=>{throw Error('cancelled');})).kind,'deny');
+  const next=make();
+  assert.equal((await enter(next,allow)).kind,'allow');
+  assert.equal(guard(next),undefined);
+  assert.ok(guard(next));
+  assert.equal((await enter(make(),allow)).kind,'deny');
+  listeners['tools/result'](next);
+  assert.equal((await enter(make(),allow)).kind,'allow');
+});

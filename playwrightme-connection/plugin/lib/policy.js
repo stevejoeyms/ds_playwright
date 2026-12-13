@@ -78,7 +78,7 @@ function install(ctx) {
     if (!parsed) return next();
     const [,server,name]=parsed;
     const version=epoch;
-    if (busy.has(server) || (server==='playwright_me' && probe.pending)) return deny;
+    if (exec.token == null || busy.has(server) || (server==='playwright_me' && probe.pending)) return deny;
     busy.set(server,exec.token);
     try {
       const gate=await next();
@@ -96,6 +96,10 @@ function install(ctx) {
       admitted.set(exec.token,{version,name:exec.name,args:JSON.stringify(exec.arguments)});
       return gate;
     } catch { return deny; }
+    finally {
+      // A declined precheck may never dispatch a tool or emit tools/result.
+      if (!admitted.has(exec.token) && busy.get(server)===exec.token) busy.delete(server);
+    }
   });
   ctx.tools.guard(exec=>{
     if (!names.test(exec.name)) return;

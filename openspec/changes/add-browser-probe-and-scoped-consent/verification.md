@@ -6,3 +6,6 @@
 
 ## 交付前待验
 Windows DSH 分别测试 Edge 与 Chrome 扩展保存重连、Token 失效、清除、网络离线、策略受限、旧标签不变和手动测试。核对 owner RPC、确认卡三种按钮、上下文压缩、长批次、自动保存、iframe、跨域重定向和真实外发拒绝。记录版本、清理与零写入证据。异步脚本、独立客户端、其他工具不保证拦截。未进行独立界面专家评审、1+1 盲审、封板 Gate、发布或归档。
+
+## 0.1.12 候选复核
+授权前置检查被拒或异常时，即使没有 tools/result 也必须释放占用。已复现下一次只读请求被拒，修复后仍要求执行许可单次消费，并保持实际执行期间的互斥。macOS 在 playwrightme-connection/plugin 运行 node --test test/controls.cjs（11 项）、node test/guard.cjs（16 项）、node test/smoke.cjs（16 项）均通过。npm pack 后在根目录运行 python3.13 team-edition/test_build_skill.py（4 项通过）。Windows 实际浏览器连接及授权仍需复测。
