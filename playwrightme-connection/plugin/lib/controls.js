@@ -70,18 +70,18 @@ class Consent {
     this.grants=new WeakMap();
     this.pending=new WeakMap();
   }
-  async authorize(session,inspect,ask) {
-    if (!session?.id) return false;
+  async authorize(session,inspect,ask,signal) {
+    if (!session?.id || signal?.aborted) return false;
     const generation=this.grants;
     const before=await inspect();
-    if (!before?.site || generation!==this.grants) return false;
+    if (!before?.site || generation!==this.grants || signal?.aborted) return false;
     const {site,effect}=before;
     const ordinary=effect==='write';
     let allowed=this.grants.get(session);
     if (!allowed) this.grants.set(session,allowed=new Set());
     const fresh=async()=>{
       const after=await inspect();
-      return generation===this.grants && after?.site===site && after.effect===effect &&
+      return !signal?.aborted && generation===this.grants && after?.site===site && after.effect===effect &&
         after.origin===before.origin && after.identity===before.identity;
     };
     if (effect==='read' || (ordinary && allowed.has(site))) return fresh();
@@ -91,7 +91,7 @@ class Consent {
     try {
       const choice=await ask(before,ordinary);
       if (choice!=='仅允许本次' && !(ordinary && choice==='本对话允许')) return false;
-      if (!await fresh()) return false;
+      if (!await fresh() || signal?.aborted) return false;
       if (choice==='本对话允许') allowed.add(site);
       return true;
     } finally { pending.delete(session); }

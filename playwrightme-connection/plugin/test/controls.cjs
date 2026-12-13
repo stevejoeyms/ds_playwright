@@ -86,3 +86,73 @@ test('host guard fails closed for skipped precheck, changed args and remount',as
   policy.reset();
   assert(guard(exec));
 });
+
+test('AC-08/09 ordinary choices, malformed answers and exceptional approval', async()=>{
+  const listeners={};
+  const questions=[];
+  let answer;
+  let effect='write';
+  const ctx={
+    on:(event,fn)=>{listeners[event]=fn;},
+    tools:{
+      guard:()=>{},
+      get:()=>({execute:async()=>({
+        content:[{type:'text',text:'### Result\n'+JSON.stringify({
+          origin:'https://stage.invalid',target:'https://stage.invalid',effect
+        })}]
+      })})
+    },
+    get:()=>({ask:async request=>{
+      const question=request.questions[0];
+      questions.push(question);
+      return {answers:[{id:question.id,selected:[],...answer}]};
+    }})
+  };
+  require('../lib/policy').install(ctx);
+  const agent={session:{id:'test-session'}};
+  async function attempt(action, reply) {
+    answer=reply;
+    const exec={agent,token:Symbol(),name:'mcp__playwright_me__browser_'+action,
+      arguments:{},signal:new AbortController().signal};
+    try {
+      return (await listeners['tools/pre-execute'](exec,async()=>({kind:'allow'}))).kind;
+    } finally {
+      listeners['tools/result'](exec);
+    }
+  }
+  for (const reply of [
+    {},
+    {id:'wrong-id',selected:['本对话允许']},
+    {selected:'本对话允许'},
+    {selected:['本对话允许','拒绝']},
+    {selected:['本对话允许'],custom:'custom'},
+    {selected:['拒绝']}
+  ]) assert.equal(await attempt('click',reply),'deny');
+  assert.equal(questions.length,6);
+  for (const question of questions) {
+    assert.equal(question.intent,undefined);
+    assert.deepEqual(question.options.map(o=>o.label),['仅允许本次','本对话允许','拒绝']);
+  }
+  assert.equal(await attempt('click',{selected:['仅允许本次']}),'allow');
+  assert.equal(await attempt('click',{selected:['本对话允许']}),'allow');
+  assert.equal(questions.length,8);
+  assert.equal(await attempt('click',{}),'allow');
+  assert.equal(questions.length,8);
+  effect='send';
+  assert.equal(await attempt('click',{selected:['本对话允许']}),'deny');
+  const exceptional=questions.at(-1);
+  assert.deepEqual(exceptional.intent,{kind:'approval',approve:'仅允许本次',reject:'拒绝'});
+  assert.deepEqual(exceptional.options.map(o=>o.label),['仅允许本次','拒绝']);
+});
+
+test('cancelled write cannot leave a conversation grant after reinspection', async()=>{
+  const consent=new Consent();
+  const controller=new AbortController();
+  let inspections=0;
+  const inspect=()=>{
+    if (++inspections===2) controller.abort();
+    return target();
+  };
+  assert.equal(await consent.authorize(chat,inspect,async()=> '本对话允许',controller.signal),false);
+  assert.equal(await consent.authorize(chat,()=>target(),async()=> '拒绝'),false);
+});

@@ -6,7 +6,7 @@ exports.apply=async ctx=>{
   let prompts=0;
   install(ctx);
   await remote(ctx,async()=> 'idle');
-  ctx.on('user-questions/request', async req=>{
+  if (!process.env.TEST_DSH_WEB_UI) ctx.on('user-questions/request', async req=>{
     prompts++;
     const q=req.questions[0];
     return {answers:[{id:q.id,selected:[prompts===1?'本对话允许':'拒绝']}]};
