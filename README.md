@@ -10,8 +10,10 @@
 
 只需配置一次，后续工作配置和凭据不变即可直接使用：
 
-1. **加载扩展**：在目标工作配置的 Edge 地址栏打开 `edge://extensions`，点击「加载解压缩的扩展」，选择 IT 批准的扩展目录（直接包含 `manifest.json`，之后不要移动该目录）。
-2. **复制并保存 Token**：在浏览器扩展里点击复制 Token，回到 DSH 左侧栏「**浏览器连接**」，选择 Edge 粘贴保存即可。
+使用 DSH 便携包 rc.13 可直接加载 `extensions/playwright`。单独安装可下载 [Playwright Extension 0.5.0 离线包](https://github.com/stevejoeyms/ds_playwright/releases/download/extension-v0.5.0/playwright-extension-0.5.0.zip)，解压并保留目录。已有可用扩展无需重复加载。
+
+1. **加载扩展**：在工作配置打开 `edge://extensions` 或 `chrome://extensions`，按组织政策开启开发者模式，点击「加载解压缩的扩展」，选择 IT 批准的扩展目录（直接包含 `manifest.json`，之后不要移动该目录）。
+2. **复制并保存 Token**：在浏览器扩展里点击复制 Token，回到 DSH 左侧栏「**浏览器连接**」，选择对应浏览器粘贴保存即可。
 3. **开始使用**：在对话中直接让助手读取当前页面或执行核验任务（侧栏也支持手动连通性测试）。
 
 ---
