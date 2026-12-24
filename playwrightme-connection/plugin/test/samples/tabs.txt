@@ -1,0 +1,3 @@
+### Result
+- 0: [Page B](http://127.0.0.1:59547/b?q=1#frag)
+- 1: (current) [](about:blank)

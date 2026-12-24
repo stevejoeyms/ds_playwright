@@ -18,12 +18,12 @@ async function main() {
 
     const exact=text=>page.getByText(text,{exact:true});
     const submit=()=>page.getByRole('button',{name:'提交',exact:true}).click();
-    await exact('允许在 first.invalid 执行增删改吗？').waitFor();
+    await exact('是否允许助手在 first.invalid 上操作？').waitFor();
     for (const option of ['仅允许本次','本对话允许','拒绝']) await exact(option).waitFor();
     await exact('本对话允许').click();
     await submit();
 
-    await exact('允许在 other.invalid 执行增删改吗？').waitFor();
+    await exact('是否允许助手在 other.invalid 上操作？').waitFor();
     await exact('拒绝').click();
     await submit();
     await exact('OK').last().waitFor();

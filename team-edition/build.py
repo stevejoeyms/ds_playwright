@@ -55,7 +55,7 @@ def main():
         elif row['id'] == 'plugin':
             with tarfile.open(src) as t:
                 files = {x.name for x in t if x.isfile()}
-                if files != {'package/package.json', 'package/cordis.patch.yml', 'package/client.js', 'package/lib/index.js', 'package/lib/controls.js', 'package/lib/policy.js', 'package/locale/en.json', 'package/locale/zh.json'}:
+                if files != {'package/package.json', 'package/cordis.patch.yml', 'package/client.js', 'package/lib/index.js', 'package/lib/controls.js', 'package/lib/policy.js', 'package/lib/site.js', 'package/lib/notices.js', 'package/README.md', 'package/locale/en.json', 'package/locale/zh.json'}:
                     raise ValueError('Unexpected plugin contents')
                 pkg = json.load(t.extractfile('package/package.json'))
                 if (pkg['name'], pkg['version'], pkg['dsh']['bundle']['patch']) != (row['package'], row['version'], './cordis.patch.yml') or pkg.get('dependencies') or pkg.get('optionalDependencies') or pkg.get('scripts'):

@@ -1,0 +1,9 @@
+### Ran Playwright code
+```js
+await page.getByRole('link', { name: 'Go to B' }).click();
+```
+### Page
+- Page URL: http://127.0.0.1:59547/b?q=1#frag
+- Page Title: Page B
+### Snapshot
+- [Snapshot](.playwright-mcp\page-2026-12-24T07-06-03-889Z.yml)

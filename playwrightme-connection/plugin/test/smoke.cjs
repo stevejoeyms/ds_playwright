@@ -476,6 +476,29 @@ function loadClient(options = {}) {
         assert.ok(locale.meta?.description?.trim(), lang + ' meta.description non-empty');
       }
     });
+
+    await check('release: package.json version is 0.1.13 and host exports the same version', async () => {
+      const pkg = JSON.parse(fs.readFileSync(join(__dirname, '..', 'package.json'), 'utf8'));
+      assert.equal(pkg.version, '0.1.13');
+      assert.equal(require('../lib/index').version, pkg.version);
+    });
+
+    await check('release: README documents prompt, options, notice prefixes, reasons and known limits', async () => {
+      const notices = require('../lib/notices');
+      const readmePath = join(__dirname, '..', 'README.md');
+      assert.ok(fs.existsSync(readmePath), 'README.md exists in plugin root');
+      const readme = fs.readFileSync(readmePath, 'utf8');
+      assert.match(readme, /^#{1,6}\s*已知限制\s*$/m, 'README has a 已知限制 heading');
+      const required = [
+        notices.PROMPT.question('{网站}'),
+        ...notices.PROMPT.options,
+        '「未执行，可以再试一次」',
+        '「已拒绝，不会重试」',
+        ...Object.values(notices.RETRYABLE),
+        ...Object.values(notices.FINAL),
+      ];
+      for (const text of required) assert.ok(readme.includes(text), 'README missing: ' + text);
+    });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

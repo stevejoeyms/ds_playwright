@@ -18,6 +18,7 @@ const BROWSERS = {
 
 exports.name = '@local/playwrightme-connection';
 exports.inject = ['mcpManager', 'credentials', 'tools'];
+exports.version = require('../package.json').version;
 
 function readRuntime(env) {
   const candidates = [
@@ -73,6 +74,7 @@ function serverConfig(runtime, browser) {
 }
 
 exports.apply = function apply(ctx) {
+  ctx.logger?.info?.('playwrightme: policy %s', exports.version);
   let disposed=false;
   let currentBrowser;
   let chain=Promise.resolve();

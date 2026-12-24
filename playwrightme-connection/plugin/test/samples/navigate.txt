@@ -1,0 +1,9 @@
+### Ran Playwright code
+```js
+await page.goto('http://127.0.0.1:59547/a');
+```
+### Page
+- Page URL: http://127.0.0.1:59547/a
+- Page Title: Page A
+### Snapshot
+- [Snapshot](.playwright-mcp\page-2026-12-24T07-06-02-764Z.yml)
